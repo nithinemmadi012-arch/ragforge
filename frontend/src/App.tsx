@@ -1,10 +1,11 @@
 import clsx from "clsx";
-import { Database, FlaskConical, GitCompare, Github, MessageSquare } from "lucide-react";
+import { Database, FlaskConical, Gauge, GitCompare, Github, MessageSquare } from "lucide-react";
 import { NavLink, Route, Routes } from "react-router-dom";
 import { useHealth } from "./api/hooks";
 import { CollectionDetailPage } from "./pages/CollectionDetailPage";
 import { CollectionsPage } from "./pages/CollectionsPage";
 import { ComparePage } from "./pages/ComparePage";
+import { EvaluatePage } from "./pages/EvaluatePage";
 import { ParserLabPage } from "./pages/ParserLabPage";
 import { PlaygroundPage } from "./pages/PlaygroundPage";
 
@@ -12,6 +13,7 @@ const NAV = [
   { to: "/", label: "Collections", icon: Database, end: true },
   { to: "/playground", label: "Playground", icon: MessageSquare },
   { to: "/compare", label: "Compare", icon: GitCompare },
+  { to: "/evaluate", label: "Evaluate", icon: Gauge },
   { to: "/parser-lab", label: "Parser Lab", icon: FlaskConical },
 ];
 
@@ -62,6 +64,7 @@ export default function App() {
             <Route path="/collections/:id" element={<CollectionDetailPage />} />
             <Route path="/playground" element={<PlaygroundPage />} />
             <Route path="/compare" element={<ComparePage />} />
+            <Route path="/evaluate" element={<EvaluatePage />} />
             <Route path="/parser-lab" element={<ParserLabPage />} />
             <Route path="*" element={<p className="text-slate-500">Page not found.</p>} />
           </Routes>
@@ -85,7 +88,7 @@ function HealthBadge() {
           {Object.values(data.components).reduce((a, b) => a + b, 0)} components available
         </p>
       )}
-      <a href="https://github.com/" target="_blank" rel="noreferrer" className="flex items-center gap-1 text-slate-400 hover:text-slate-700">
+      <a href="https://github.com/nithinemmadi012-arch/ragforge" target="_blank" rel="noreferrer" className="flex items-center gap-1 text-slate-400 hover:text-slate-700">
         <Github className="h-3.5 w-3.5" /> Source on GitHub
       </a>
     </div>

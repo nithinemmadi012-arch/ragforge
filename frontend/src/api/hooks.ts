@@ -9,7 +9,51 @@ export const keys = {
   collections: ["collections"] as const,
   collection: (id: string) => ["collections", id] as const,
   documents: (id: string) => ["collections", id, "documents"] as const,
+  evalDatasets: ["eval", "datasets"] as const,
+  evalDataset: (id: string) => ["eval", "datasets", id] as const,
+  evalRuns: ["eval", "runs"] as const,
+  evalRun: (id: string) => ["eval", "runs", id] as const,
 };
+
+const isActive = (status?: string) => status === "queued" || status === "running";
+
+export const useEvalDatasets = () => useQuery({ queryKey: keys.evalDatasets, queryFn: api.evalDatasets });
+
+export const useEvalDataset = (id: string | null) =>
+  useQuery({ queryKey: keys.evalDataset(id ?? ""), queryFn: () => api.evalDataset(id!), enabled: !!id });
+
+/** Polls while any run is still going, then stops. */
+export const useEvalRuns = () =>
+  useQuery({
+    queryKey: keys.evalRuns,
+    queryFn: api.evalRuns,
+    refetchInterval: (q) => (q.state.data?.some((r) => isActive(r.status)) ? 1500 : false),
+  });
+
+/** Polls one run until it finishes; results appear cell by cell. */
+export const useEvalRun = (id: string | null) =>
+  useQuery({
+    queryKey: keys.evalRun(id ?? ""),
+    queryFn: () => api.evalRun(id!),
+    enabled: !!id,
+    refetchInterval: (q) => (isActive(q.state.data?.status) ? 1000 : false),
+  });
+
+export function useEvalMutations() {
+  const qc = useQueryClient();
+  const refreshDatasets = () => qc.invalidateQueries({ queryKey: keys.evalDatasets });
+  const refreshRuns = () => qc.invalidateQueries({ queryKey: keys.evalRuns });
+  return {
+    createDataset: useMutation({ mutationFn: api.createEvalDataset, onSuccess: refreshDatasets }),
+    generateDataset: useMutation({ mutationFn: api.generateEvalDataset, onSuccess: refreshDatasets }),
+    deleteDataset: useMutation({
+      mutationFn: api.deleteEvalDataset,
+      onSuccess: () => Promise.all([refreshDatasets(), refreshRuns()]),
+    }),
+    startRun: useMutation({ mutationFn: api.startEvalRun, onSuccess: refreshRuns }),
+    deleteRun: useMutation({ mutationFn: api.deleteEvalRun, onSuccess: refreshRuns }),
+  };
+}
 
 export const useHealth = () => useQuery({ queryKey: keys.health, queryFn: api.health, refetchInterval: 30_000 });
 

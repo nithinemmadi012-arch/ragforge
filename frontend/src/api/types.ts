@@ -155,6 +155,107 @@ export interface Health {
   components: Record<string, number>;
 }
 
+// ---------------------------------------------------------------- evaluation
+// Mirrors backend/app/domain/evaluation.py
+
+export interface EvalCase {
+  id?: string;
+  question: string;
+  reference_answer?: string | null;
+  evidence: string[];
+  metadata?: Record<string, unknown>;
+}
+
+export interface EvalDataset {
+  id: string;
+  name: string;
+  description: string;
+  cases: EvalCase[];
+  created_at: string;
+}
+
+export interface EvalDatasetSummary {
+  id: string;
+  name: string;
+  description: string;
+  case_count: number;
+  created_at: string;
+}
+
+export interface EvalConfig {
+  label: string;
+  retriever: ComponentChoice;
+  reranker: ComponentChoice;
+  top_k: number;
+  top_n: number;
+}
+
+export interface EvalRunRequest {
+  dataset_id: string;
+  collection_ids: string[];
+  configs: EvalConfig[];
+  k_values: number[];
+  llm: ComponentChoice | null;
+  match_threshold: number;
+}
+
+export interface CaseResult {
+  case_id: string;
+  question: string;
+  relevant_ranks: number[];
+  evidence_found: Record<string, number>;
+  metrics: Record<string, number>;
+  timings_ms: Record<string, number>;
+  answer: string | null;
+  top_chunk: string | null;
+  error: string | null;
+}
+
+export interface LatencyStats {
+  mean: number;
+  p50: number;
+  p95: number;
+}
+
+export interface CellResult {
+  collection_id: string;
+  collection_name: string;
+  pipeline: Record<string, string>;
+  config: EvalConfig;
+  metrics: Record<string, number>;
+  latency_ms: Record<string, LatencyStats>;
+  cases: CaseResult[];
+  errors: number;
+  error: string | null;
+}
+
+export interface EvalRun {
+  id: string;
+  dataset_id: string;
+  dataset_name: string;
+  request: EvalRunRequest;
+  status: JobStatus;
+  progress: number;
+  message: string;
+  error: string | null;
+  results: CellResult[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EvalRunSummary {
+  id: string;
+  dataset_id: string;
+  dataset_name: string;
+  status: JobStatus;
+  progress: number;
+  message: string;
+  error: string | null;
+  cells: number;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface ApiErrorBody {
   error: string;
   message: string;

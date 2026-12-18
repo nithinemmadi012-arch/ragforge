@@ -4,7 +4,14 @@ import type {
   Catalogue,
   Collection,
   CollectionConfig,
+  ComponentChoice,
   DocumentRecord,
+  EvalCase,
+  EvalDataset,
+  EvalDatasetSummary,
+  EvalRun,
+  EvalRunRequest,
+  EvalRunSummary,
   Health,
   Job,
   ParseComparison,
@@ -86,6 +93,23 @@ export const api = {
 
   query: (collectionId: string, question: string, options: QueryOptions) =>
     request<Answer>(`/collections/${collectionId}/query`, json({ question, ...options })),
+
+  evalDatasets: () => request<EvalDatasetSummary[]>("/eval/datasets"),
+  evalDataset: (id: string) => request<EvalDataset>(`/eval/datasets/${id}`),
+  createEvalDataset: (body: { name: string; description: string; cases: EvalCase[] }) =>
+    request<EvalDataset>("/eval/datasets", json(body)),
+  generateEvalDataset: (body: {
+    collection_id: string;
+    name: string;
+    llm: ComponentChoice;
+    num_questions: number;
+  }) => request<EvalDataset>("/eval/datasets/generate", json(body)),
+  deleteEvalDataset: (id: string) => request<void>(`/eval/datasets/${id}`, { method: "DELETE" }),
+
+  evalRuns: () => request<EvalRunSummary[]>("/eval/runs"),
+  evalRun: (id: string) => request<EvalRun>(`/eval/runs/${id}`),
+  startEvalRun: (body: EvalRunRequest) => request<EvalRun>("/eval/runs", json(body)),
+  deleteEvalRun: (id: string) => request<void>(`/eval/runs/${id}`, { method: "DELETE" }),
 
   parse: (file: File, parsers: string[], params: Record<string, unknown> = {}) => {
     const form = new FormData();
