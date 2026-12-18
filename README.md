@@ -5,6 +5,8 @@
 ![React + TypeScript](https://img.shields.io/badge/react-18%20%2B%20TypeScript-61dafb)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
+**Live demo: [ragforge-two.vercel.app](https://ragforge-two.vercel.app)** · API docs: [Hugging Face Space](https://nithinkumaremmadi-ragforge-api.hf.space/docs)
+
 **A modular RAG and Document AI workbench.** Pick a component for every stage of the pipeline
 at runtime: parser, chunker, embedder, vector database, retriever, reranker, LLM. Then ask
 questions with citations, compare setups side by side, benchmark them on a QA set, or pull
@@ -161,12 +163,11 @@ On every push, CI runs lint, type checks, the tests with coverage, and the stric
 
 **API on Hugging Face Spaces** (free CPU; the `demo` profile offers lightweight components only):
 
-1. Create a Space with the **Docker** SDK, e.g. `your-name/ragforge-api`.
-2. In this GitHub repo, add the secret `HF_TOKEN` (a write token) and the variable `HF_SPACE`
-   (`your-name/ragforge-api`). The [deploy workflow](.github/workflows/deploy-hf-space.yml)
-   then pushes the API on every change to `main`; you can also run it by hand.
-3. In the Space settings, add `RAGFORGE_GROQ_API_KEY` (for an LLM) and
-   `RAGFORGE_CORS_ORIGINS=["https://<your-app>.vercel.app"]`.
+1. In this GitHub repo, add the secret `HF_TOKEN` (a Hugging Face write token) and the variable
+   `HF_SPACE` (e.g. `your-name/ragforge-api`). Optionally add the secret `GROQ_API_KEY` (gives
+   the demo an LLM) and the variable `CORS_ORIGINS` (e.g. `["https://<your-app>.vercel.app"]`).
+2. The [deploy workflow](.github/workflows/deploy-hf-space.yml) creates the Docker Space if
+   needed and publishes the API on every change to `main`; you can also run it by hand.
 
 **Web app on Vercel**: import the repo, set the root directory to `frontend`, and add the
 environment variable `VITE_API_URL=https://<your-name>-ragforge-api.hf.space`.

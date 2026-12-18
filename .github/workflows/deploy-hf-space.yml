@@ -1,13 +1,15 @@
 name: Deploy API to Hugging Face Space
 
-# Runs only once the repo is configured:
-#   Settings > Secrets and variables > Actions
-#     secret   HF_TOKEN  (a Hugging Face token with write access)
-#     variable HF_SPACE  (e.g. your-hf-username/ragforge-api)
+# Runs once the repo is configured (Settings > Secrets and variables > Actions):
+#   secret   HF_TOKEN      Hugging Face token with write access (required)
+#   variable HF_SPACE      e.g. your-hf-username/ragforge-api   (required)
+#   secret   GROQ_API_KEY  optional: gives the hosted demo an LLM
+#   variable CORS_ORIGINS  optional JSON list, e.g. ["https://ragforge.vercel.app"]
+# The Space is created on the first run if it does not exist.
 on:
   push:
     branches: [main]
-    paths: ["backend/app/**", "backend/pyproject.toml", "deploy/hf-space/**"]
+    paths: ["backend/app/**", "backend/pyproject.toml", "deploy/hf-space/**", ".github/workflows/deploy-hf-space.yml"]
   workflow_dispatch:
 
 concurrency:
@@ -20,8 +22,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
 
-      - name: Assemble the Space repository
+      - name: Assemble the Space files
         run: |
           mkdir -p space/backend
           cp deploy/hf-space/Dockerfile deploy/hf-space/README.md space/
@@ -29,15 +34,31 @@ jobs:
           cp -r backend/app space/backend/app
           find space -name "__pycache__" -type d -prune -exec rm -rf {} +
 
-      - name: Push to the Space
+      - name: Create or update the Space
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           HF_SPACE: ${{ vars.HF_SPACE }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          CORS_ORIGINS: ${{ vars.CORS_ORIGINS }}
         run: |
-          cd space
-          git init -q -b main
-          git config user.name "ragforge-deploy"
-          git config user.email "deploy@users.noreply.github.com"
-          git add -A
-          git commit -q -m "Deploy ${GITHUB_SHA::7}"
-          git push --force "https://user:${HF_TOKEN}@huggingface.co/spaces/${HF_SPACE}" main
+          pip install --quiet "huggingface_hub>=0.25"
+          python - <<'EOF'
+          import os
+          from huggingface_hub import HfApi
+
+          api = HfApi(token=os.environ["HF_TOKEN"])
+          space = os.environ["HF_SPACE"]
+          api.create_repo(space, repo_type="space", space_sdk="docker", exist_ok=True)
+          if os.environ.get("GROQ_API_KEY"):
+              api.add_space_secret(space, "RAGFORGE_GROQ_API_KEY", os.environ["GROQ_API_KEY"])
+          if os.environ.get("CORS_ORIGINS"):
+              api.add_space_variable(space, "RAGFORGE_CORS_ORIGINS", os.environ["CORS_ORIGINS"])
+          api.upload_folder(
+              repo_id=space,
+              repo_type="space",
+              folder_path="space",
+              commit_message=f"Deploy {os.environ['GITHUB_SHA'][:7]}",
+              delete_patterns="*",  # mirror: drop files removed from the repo
+          )
+          print(f"Deployed to https://huggingface.co/spaces/{space}")
+          EOF

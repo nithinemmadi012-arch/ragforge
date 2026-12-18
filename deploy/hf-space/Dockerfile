@@ -19,7 +19,9 @@ ENV HOME=/home/user \
     RAGFORGE_DATA_DIR=/home/user/data \
     RAGFORGE_LOG_DIR=/home/user/data/logs \
     RAGFORGE_LOG_CONSOLE_COLOR=false \
-    RAGFORGE_MAX_UPLOAD_MB=10
+    RAGFORGE_MAX_UPLOAD_MB=10 \
+    RAGFORGE_CORS_ORIGINS='["https://ragforge-two.vercel.app","http://localhost:5173"]' \
+    RAGFORGE_CORS_ORIGIN_REGEX='https://ragforge-[a-z0-9-]+\.vercel\.app'
 
 WORKDIR /home/user/app
 COPY --chown=user backend/pyproject.toml ./
