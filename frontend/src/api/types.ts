@@ -7,7 +7,9 @@ export type ComponentKind =
   | "vector_store"
   | "retriever"
   | "reranker"
-  | "llm";
+  | "llm"
+  | "classifier"
+  | "extractor";
 
 export interface JsonSchemaProperty {
   type?: string;
@@ -254,6 +256,76 @@ export interface EvalRunSummary {
   cells: number;
   created_at: string;
   updated_at: string;
+}
+
+// ---------------------------------------------------------------- document AI
+// Mirrors backend/app/domain/idp.py
+
+export type FieldType = "string" | "number" | "money" | "date" | "email" | "phone";
+
+export interface FieldSpec {
+  name: string;
+  type: FieldType;
+  description?: string;
+  aliases?: string[];
+  pattern?: string | null;
+  required?: boolean;
+}
+
+export interface IdpTemplate {
+  name: string;
+  label: string;
+  description: string;
+  matches: string[];
+  fields: FieldSpec[];
+}
+
+export interface Classification {
+  label: string;
+  confidence: number;
+  scores: Record<string, number>;
+  classifier: string;
+  elapsed_ms: number;
+}
+
+export interface ExtractedField {
+  name: string;
+  type: FieldType;
+  value: string | number | null;
+  raw: string | null;
+  currency: string | null;
+  confidence: number;
+  valid: boolean;
+  issue: string | null;
+  source: string | null;
+  page: number | null;
+  match_text: string | null;
+  evidence: string | null;
+}
+
+export interface IdpRequest {
+  parser: ComponentChoice;
+  classifier: ComponentChoice | null;
+  extractor: ComponentChoice;
+  llm: ComponentChoice | null;
+  template: string | null;
+  fields: FieldSpec[];
+}
+
+export interface IdpResult {
+  id: string;
+  filename: string;
+  content_type: string;
+  parser: string;
+  page_count: number;
+  ocr_pages: number;
+  classification: Classification | null;
+  template: string | null;
+  extractor: string;
+  fields: ExtractedField[];
+  pages: { number: number; text: string; ocr: boolean }[];
+  timings_ms: Record<string, number>;
+  warnings: string[];
 }
 
 export interface ApiErrorBody {

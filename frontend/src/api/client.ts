@@ -1,4 +1,7 @@
 import type {
+  IdpRequest,
+  IdpResult,
+  IdpTemplate,
   Answer,
   ApiErrorBody,
   Catalogue,
@@ -117,5 +120,14 @@ export const api = {
     form.append("parsers", parsers.join(","));
     form.append("params", JSON.stringify(params));
     return request<ParseComparison>("/parse", { method: "POST", body: form });
+  },
+
+  // document AI
+  idpTemplates: () => request<IdpTemplate[]>("/idp/templates"),
+  idpExtract: ({ file, options }: { file: File; options: IdpRequest }) => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("options", JSON.stringify(options));
+    return request<IdpResult>("/idp/extract", { method: "POST", body: form });
   },
 };

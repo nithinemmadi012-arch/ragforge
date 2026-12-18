@@ -17,6 +17,7 @@ from fastapi.responses import JSONResponse
 
 from app import __version__
 from app.api.v1.evaluation import router as eval_router
+from app.api.v1.idp import router as idp_router
 from app.api.v1.routes import router
 from app.core.config import Settings, get_settings
 from app.core.container import Container
@@ -141,6 +142,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(router)
     app.include_router(eval_router)
+    app.include_router(idp_router)
     return app
 
 

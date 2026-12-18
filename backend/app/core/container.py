@@ -19,6 +19,7 @@ from app.infra.repositories import (
 from app.infra.storage import UploadStorage
 from app.services.collections import CollectionService
 from app.services.evaluation import EvaluationService
+from app.services.idp import IdpService
 from app.services.ingestion import IngestionService
 from app.services.jobs import JobRunner
 from app.services.parsing import ParsingService
@@ -45,6 +46,7 @@ class Container:
     query: QueryService
     parsing: ParsingService
     evaluation: EvaluationService
+    idp: IdpService
 
     @classmethod
     def build(
@@ -94,6 +96,7 @@ class Container:
             evaluation=EvaluationService(
                 eval_datasets, eval_runs, collections_repo, reg, settings, runner
             ),
+            idp=IdpService(reg, storage, settings),
         )
 
     def close(self) -> None:

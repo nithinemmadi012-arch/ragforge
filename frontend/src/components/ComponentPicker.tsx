@@ -14,6 +14,8 @@ export const KIND_LABELS: Record<ComponentKind, string> = {
   retriever: "Retriever",
   reranker: "Reranker",
   llm: "LLM",
+  classifier: "Classifier",
+  extractor: "Extractor",
 };
 
 /**

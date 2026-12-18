@@ -1,10 +1,11 @@
 import clsx from "clsx";
-import { Database, FlaskConical, Gauge, GitCompare, Github, MessageSquare } from "lucide-react";
+import { Database, FlaskConical, Gauge, GitCompare, Github, MessageSquare, ScanText } from "lucide-react";
 import { NavLink, Route, Routes } from "react-router-dom";
 import { useHealth } from "./api/hooks";
 import { CollectionDetailPage } from "./pages/CollectionDetailPage";
 import { CollectionsPage } from "./pages/CollectionsPage";
 import { ComparePage } from "./pages/ComparePage";
+import { DocumentAIPage } from "./pages/DocumentAIPage";
 import { EvaluatePage } from "./pages/EvaluatePage";
 import { ParserLabPage } from "./pages/ParserLabPage";
 import { PlaygroundPage } from "./pages/PlaygroundPage";
@@ -14,6 +15,7 @@ const NAV = [
   { to: "/playground", label: "Playground", icon: MessageSquare },
   { to: "/compare", label: "Compare", icon: GitCompare },
   { to: "/evaluate", label: "Evaluate", icon: Gauge },
+  { to: "/document-ai", label: "Document AI", icon: ScanText },
   { to: "/parser-lab", label: "Parser Lab", icon: FlaskConical },
 ];
 
@@ -65,6 +67,7 @@ export default function App() {
             <Route path="/playground" element={<PlaygroundPage />} />
             <Route path="/compare" element={<ComparePage />} />
             <Route path="/evaluate" element={<EvaluatePage />} />
+            <Route path="/document-ai" element={<DocumentAIPage />} />
             <Route path="/parser-lab" element={<ParserLabPage />} />
             <Route path="*" element={<p className="text-slate-500">Page not found.</p>} />
           </Routes>

@@ -27,9 +27,11 @@ from pydantic import BaseModel, ValidationError
 from app.components.base import (
     LLM,
     Chunker,
+    Classifier,
     Component,
     ComponentKind,
     Embedder,
+    Extractor,
     Parser,
     Reranker,
     Retriever,
@@ -258,6 +260,12 @@ class ComponentRegistry:
 
     def llm(self, name: str, params: dict | None = None, **kw: Any) -> LLM:
         return cast(LLM, self.create(ComponentKind.LLM, name, params, **kw))
+
+    def classifier(self, name: str, params: dict | None = None, **kw: Any) -> Classifier:
+        return cast(Classifier, self.create(ComponentKind.CLASSIFIER, name, params, **kw))
+
+    def extractor(self, name: str, params: dict | None = None, **kw: Any) -> Extractor:
+        return cast(Extractor, self.create(ComponentKind.EXTRACTOR, name, params, **kw))
 
     def clear_cache(self) -> None:
         self._cache.clear()

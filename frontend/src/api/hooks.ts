@@ -55,6 +55,11 @@ export function useEvalMutations() {
   };
 }
 
+export const useIdpTemplates = () =>
+  useQuery({ queryKey: ["idp", "templates"], queryFn: api.idpTemplates, staleTime: Infinity });
+
+export const useIdpExtract = () => useMutation({ mutationFn: api.idpExtract });
+
 export const useHealth = () => useQuery({ queryKey: keys.health, queryFn: api.health, refetchInterval: 30_000 });
 
 /** The component catalogue rarely changes, so cache it for the session. */

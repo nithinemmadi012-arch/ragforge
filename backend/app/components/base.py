@@ -26,6 +26,7 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict
 
 from app.core.exceptions import UnsupportedFileError
+from app.domain.idp import Classification, ExtractedField, FieldCandidate, FieldSpec
 from app.domain.models import ChatMessage, Chunk, ParsedDocument, ScoredChunk
 
 if TYPE_CHECKING:
@@ -40,6 +41,8 @@ class ComponentKind(StrEnum):
     RETRIEVER = "retriever"
     RERANKER = "reranker"
     LLM = "llm"
+    CLASSIFIER = "classifier"
+    EXTRACTOR = "extractor"
 
 
 class NoParams(BaseModel):
@@ -243,3 +246,62 @@ class LLM(Component):
     def stream(self, messages: Sequence[ChatMessage]) -> Iterator[str]:
         """Default: no real streaming, yield the full completion once."""
         yield self.complete(messages)
+
+
+# --------------------------------------------------------------------------- document AI
+
+
+class Classifier(Component):
+    """Assigns a document type (Template Method: ``classify`` times the call and
+    turns raw scores into a ranked :class:`Classification`)."""
+
+    kind = ComponentKind.CLASSIFIER
+    requires_llm: ClassVar[bool] = False
+    top_labels: ClassVar[int] = 5
+
+    def classify(
+        self, document: ParsedDocument, path: Path | None = None, llm: LLM | None = None
+    ) -> Classification:
+        started = time.perf_counter()
+        scores = self._scores(document, path, llm)
+        ranked = sorted(scores.items(), key=lambda kv: kv[1], reverse=True)[: self.top_labels]
+        label, confidence = ranked[0] if ranked else ("unknown", 0.0)
+        return Classification(
+            label=label,
+            confidence=round(confidence, 4),
+            scores={k: round(v, 4) for k, v in ranked},
+            classifier=self.name,
+            elapsed_ms=round((time.perf_counter() - started) * 1000, 2),
+        )
+
+    @abstractmethod
+    def _scores(
+        self, document: ParsedDocument, path: Path | None, llm: LLM | None
+    ) -> dict[str, float]:
+        """Probability-like score per label (they need not sum to 1)."""
+
+
+class Extractor(Component):
+    """Pulls typed fields out of a parsed document.
+
+    Template Method: subclasses only propose raw values (``_candidates``);
+    ``extract`` validates, normalises and grounds every proposal the same way,
+    so rule-based and LLM extractors are scored on one scale.
+    """
+
+    kind = ComponentKind.EXTRACTOR
+    requires_llm: ClassVar[bool] = False
+
+    def extract(
+        self, document: ParsedDocument, fields: Sequence[FieldSpec], llm: LLM | None = None
+    ) -> list[ExtractedField]:
+        from app.idp.grounding import finalize
+
+        candidates = self._candidates(document, fields, llm)
+        return [finalize(spec, candidates.get(spec.name), document.pages) for spec in fields]
+
+    @abstractmethod
+    def _candidates(
+        self, document: ParsedDocument, fields: Sequence[FieldSpec], llm: LLM | None
+    ) -> dict[str, FieldCandidate]:
+        """Raw value per field name; leave out fields that were not found."""
