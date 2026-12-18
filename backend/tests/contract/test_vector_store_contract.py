@@ -1,0 +1,94 @@
+"""Liskov substitution, enforced: every VectorStore implementation must pass the
+same behavioural suite. New backends are added to STORES and run automatically;
+those whose package / service is unavailable are skipped."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from app.components.registry import registry
+from app.core.config import Settings
+from app.core.exceptions import ComponentUnavailableError
+from app.domain.models import Chunk
+
+# (registry name, params). Embedded/in-process backends run everywhere; the
+# service-backed ones run under `pytest -m integration` with docker compose up.
+STORES = [
+    pytest.param(("in-memory", {}), id="in-memory"),
+    pytest.param(("qdrant", {"location": ":memory:"}), id="qdrant-embedded"),
+    pytest.param(("qdrant", {}), id="qdrant-server", marks=pytest.mark.integration),
+    pytest.param(("milvus", {}), id="milvus", marks=pytest.mark.integration),
+    pytest.param(("weaviate", {}), id="weaviate", marks=pytest.mark.integration),
+    pytest.param(("pinecone", {}), id="pinecone", marks=pytest.mark.integration),
+]
+DIM = 8
+
+
+@pytest.fixture(params=STORES)
+def store(request: pytest.FixtureRequest, settings: Settings):  # type: ignore[no-untyped-def]
+    name, params = request.param
+    try:
+        s = registry.vector_store(name, params, settings=settings, cache=False)
+    except ComponentUnavailableError as exc:
+        pytest.skip(str(exc))
+    index = "rf_contract_test"
+    s.drop_index(index)
+    s.create_index(index, DIM)
+    yield s, index
+    s.drop_index(index)
+
+
+def _data(n: int, doc: str = "doc1", seed: int = 0) -> tuple[list[Chunk], np.ndarray]:
+    rng = np.random.default_rng(seed)
+    vecs = rng.normal(size=(n, DIM)).astype(np.float32)
+    vecs /= np.linalg.norm(vecs, axis=1, keepdims=True)
+    chunks = [Chunk(document_id=doc, text=f"{doc} chunk {i}", index=i, page=1) for i in range(n)]
+    return chunks, vecs
+
+
+def test_create_is_idempotent(store) -> None:  # type: ignore[no-untyped-def]
+    s, index = store
+    s.create_index(index, DIM)
+    assert s.index_exists(index)
+    assert not s.index_exists("rf_missing_index")
+
+
+def test_upsert_count_and_exact_search(store) -> None:  # type: ignore[no-untyped-def]
+    s, index = store
+    chunks, vecs = _data(20)
+    s.upsert(index, chunks, vecs)
+    assert s.count(index) == 20
+    hits = s.search(index, vecs[7], k=3)
+    assert len(hits) == 3
+    assert hits[0].chunk.id == chunks[7].id
+    assert hits[0].score == pytest.approx(1.0, abs=1e-4)
+    assert hits[0].score >= hits[1].score >= hits[2].score
+    assert hits[0].chunk.text == chunks[7].text and hits[0].chunk.page == 1
+
+
+def test_upsert_same_id_replaces(store) -> None:  # type: ignore[no-untyped-def]
+    s, index = store
+    chunks, vecs = _data(3)
+    s.upsert(index, chunks, vecs)
+    updated = chunks[0].model_copy(update={"text": "updated"})
+    s.upsert(index, [updated], vecs[:1])
+    assert s.count(index) == 3
+    assert s.search(index, vecs[0], 1)[0].chunk.text == "updated"
+
+
+def test_delete_document_and_iter(store) -> None:  # type: ignore[no-untyped-def]
+    s, index = store
+    a_chunks, a_vecs = _data(4, "docA", 1)
+    b_chunks, b_vecs = _data(3, "docB", 2)
+    s.upsert(index, a_chunks, a_vecs)
+    s.upsert(index, b_chunks, b_vecs)
+    s.delete_document(index, "docA")
+    remaining = list(s.iter_chunks(index))
+    assert s.count(index) == 3
+    assert {c.document_id for c in remaining} == {"docB"}
+
+
+def test_search_empty_index(store) -> None:  # type: ignore[no-untyped-def]
+    s, index = store
+    assert s.search(index, np.ones(DIM, dtype=np.float32) / np.sqrt(DIM), 5) == []

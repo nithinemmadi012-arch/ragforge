@@ -1,0 +1,27 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer components {
+  .input {
+    @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm
+      placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2
+      focus:ring-indigo-500/20 disabled:cursor-not-allowed disabled:bg-slate-100;
+  }
+  .label {
+    @apply mb-1 block text-xs font-medium uppercase tracking-wide text-slate-500;
+  }
+}
+
+/* Answer markdown */
+.prose-answer p { @apply mb-3 leading-relaxed; }
+.prose-answer ul { @apply mb-3 list-disc pl-5; }
+.prose-answer ol { @apply mb-3 list-decimal pl-5; }
+.prose-answer code { @apply rounded bg-slate-100 px-1 py-0.5 font-mono text-[0.85em]; }
+.prose-answer table { @apply mb-3 w-full border-collapse text-sm; }
+.prose-answer th, .prose-answer td { @apply border border-slate-200 px-2 py-1 text-left; }
+
+.cursor-blink::after {
+  content: "▍";
+  @apply ml-0.5 animate-pulse text-indigo-500;
+}

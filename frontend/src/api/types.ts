@@ -1,0 +1,163 @@
+// Mirrors backend/app/domain/models.py and the /api/v1 responses.
+
+export type ComponentKind =
+  | "parser"
+  | "chunker"
+  | "embedder"
+  | "vector_store"
+  | "retriever"
+  | "reranker"
+  | "llm";
+
+export interface JsonSchemaProperty {
+  type?: string;
+  title?: string;
+  description?: string;
+  default?: unknown;
+  minimum?: number;
+  maximum?: number;
+  enum?: unknown[];
+  items?: { type?: string };
+  anyOf?: JsonSchemaProperty[];
+  prefixItems?: JsonSchemaProperty[];
+}
+
+export interface ParamsSchema {
+  properties?: Record<string, JsonSchemaProperty>;
+  required?: string[];
+}
+
+export interface ComponentInfo {
+  name: string;
+  kind: ComponentKind;
+  label: string;
+  description: string;
+  available: boolean;
+  unavailable_reason: string | null;
+  requires: string[];
+  requires_api_key: boolean;
+  gpu_recommended: boolean;
+  demo_safe: boolean;
+  tags: string[];
+  params_schema: ParamsSchema;
+}
+
+export type Catalogue = Record<ComponentKind, ComponentInfo[]>;
+
+export interface ComponentChoice {
+  name: string;
+  params: Record<string, unknown>;
+}
+
+export interface CollectionConfig {
+  parser: ComponentChoice;
+  chunker: ComponentChoice;
+  embedder: ComponentChoice;
+  vector_store: ComponentChoice;
+}
+
+export interface Collection {
+  id: string;
+  name: string;
+  description: string;
+  config: CollectionConfig;
+  dimension: number;
+  document_count: number;
+  chunk_count: number;
+  created_at: string;
+}
+
+export type DocumentStatus = "pending" | "processing" | "ready" | "failed";
+
+export interface DocumentRecord {
+  id: string;
+  collection_id: string;
+  filename: string;
+  content_type: string;
+  size_bytes: number;
+  status: DocumentStatus;
+  page_count: number;
+  chunk_count: number;
+  error: string | null;
+  created_at: string;
+}
+
+export type JobStatus = "queued" | "running" | "succeeded" | "failed";
+
+export interface Job {
+  id: string;
+  collection_id: string;
+  document_id: string | null;
+  status: JobStatus;
+  stage: string | null;
+  progress: number;
+  message: string;
+  timings_ms: Record<string, number>;
+  error: string | null;
+}
+
+export interface Chunk {
+  id: string;
+  document_id: string;
+  text: string;
+  index: number;
+  page: number | null;
+  metadata: Record<string, unknown>;
+}
+
+export interface ScoredChunk {
+  chunk: Chunk;
+  score: number;
+  scores: Record<string, number>;
+}
+
+export interface QueryOptions {
+  retriever: ComponentChoice;
+  reranker: ComponentChoice;
+  llm: ComponentChoice | null;
+  top_k: number;
+  top_n: number;
+}
+
+export interface Answer {
+  question: string;
+  answer: string | null;
+  contexts: ScoredChunk[];
+  retrieved: ScoredChunk[];
+  timings_ms: Record<string, number>;
+  options: QueryOptions;
+}
+
+export interface ParserResult {
+  parser: string;
+  ok: boolean;
+  elapsed_ms: number;
+  error?: string;
+  page_count?: number;
+  char_count?: number;
+  ocr_pages?: number;
+  tables?: string[];
+  metadata?: Record<string, unknown>;
+  pages?: { number: number; text: string; ocr: boolean; blocks: number }[];
+}
+
+export interface ParseComparison {
+  filename: string;
+  content_type: string;
+  results: ParserResult[];
+}
+
+export interface Health {
+  status: string;
+  app: string;
+  version: string;
+  profile: string;
+  components: Record<string, number>;
+}
+
+export interface ApiErrorBody {
+  error: string;
+  message: string;
+  details?: Record<string, unknown>;
+  request_id?: string;
+}

@@ -1,0 +1,100 @@
+# Full local stack: API + Postgres + every self-hostable vector DB + Ollama.
+#   docker compose -f deploy/docker-compose.yml up -d
+# Start only what you need, e.g.:  docker compose -f deploy/docker-compose.yml up -d api qdrant
+name: ragforge
+
+services:
+  api:
+    build:
+      context: ../backend
+    env_file:
+      - path: ../.env
+        required: false
+    environment:
+      RAGFORGE_DATABASE_URL: postgresql+psycopg://ragforge:ragforge@postgres:5432/ragforge
+      RAGFORGE_OLLAMA_BASE_URL: http://ollama:11434
+      RAGFORGE_QDRANT_URL: http://qdrant:6333
+      RAGFORGE_MILVUS_URI: http://milvus:19530
+      RAGFORGE_WEAVIATE_URL: http://weaviate:8080
+      RAGFORGE_CORS_ORIGINS: '["http://localhost:5173","http://localhost:3000"]'
+    ports: ["8000:8000"]
+    volumes: ["api-data:/data"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ragforge
+      POSTGRES_PASSWORD: ragforge
+      POSTGRES_DB: ragforge
+    ports: ["5432:5432"]
+    volumes: ["pg-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ragforge"]
+      interval: 5s
+      retries: 10
+
+  qdrant:
+    image: qdrant/qdrant:v1.12.4
+    ports: ["6333:6333"]
+    volumes: ["qdrant-data:/qdrant/storage"]
+
+  weaviate:
+    image: cr.weaviate.io/semitechnologies/weaviate:1.27.6
+    environment:
+      AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "true"
+      PERSISTENCE_DATA_PATH: /var/lib/weaviate
+      DEFAULT_VECTORIZER_MODULE: none
+      CLUSTER_HOSTNAME: node1
+    ports: ["8080:8080", "50051:50051"]
+    volumes: ["weaviate-data:/var/lib/weaviate"]
+
+  # Milvus standalone needs etcd (metadata) + MinIO (object storage)
+  milvus-etcd:
+    image: quay.io/coreos/etcd:v3.5.16
+    environment:
+      ETCD_AUTO_COMPACTION_MODE: revision
+      ETCD_AUTO_COMPACTION_RETENTION: "1000"
+      ETCD_QUOTA_BACKEND_BYTES: "4294967296"
+    command: etcd -advertise-client-urls=http://127.0.0.1:2379 -listen-client-urls http://0.0.0.0:2379 --data-dir /etcd
+    volumes: ["milvus-etcd:/etcd"]
+
+  milvus-minio:
+    image: minio/minio:RELEASE.2024-11-07T00-52-20Z
+    environment:
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin
+    command: minio server /minio_data
+    volumes: ["milvus-minio:/minio_data"]
+
+  milvus:
+    image: milvusdb/milvus:v2.4.15
+    command: ["milvus", "run", "standalone"]
+    environment:
+      ETCD_ENDPOINTS: milvus-etcd:2379
+      MINIO_ADDRESS: milvus-minio:9000
+    ports: ["19530:19530"]
+    volumes: ["milvus-data:/var/lib/milvus"]
+    depends_on: [milvus-etcd, milvus-minio]
+
+  ollama:
+    image: ollama/ollama:latest
+    ports: ["11434:11434"]
+    volumes: ["ollama-data:/root/.ollama"]
+    # Uncomment for NVIDIA GPUs:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
+
+volumes:
+  api-data:
+  pg-data:
+  qdrant-data:
+  weaviate-data:
+  milvus-etcd:
+  milvus-minio:
+  milvus-data:
+  ollama-data:
