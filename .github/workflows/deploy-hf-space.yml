@@ -21,8 +21,8 @@ jobs:
     if: vars.HF_SPACE != ''
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
 
@@ -44,21 +44,43 @@ jobs:
           pip install --quiet "huggingface_hub>=0.25"
           python - <<'EOF'
           import os
+          import sys
+
           from huggingface_hub import HfApi
 
-          api = HfApi(token=os.environ["HF_TOKEN"])
-          space = os.environ["HF_SPACE"]
-          api.create_repo(space, repo_type="space", space_sdk="docker", exist_ok=True)
-          if os.environ.get("GROQ_API_KEY"):
-              api.add_space_secret(space, "RAGFORGE_GROQ_API_KEY", os.environ["GROQ_API_KEY"])
-          if os.environ.get("CORS_ORIGINS"):
-              api.add_space_variable(space, "RAGFORGE_CORS_ORIGINS", os.environ["CORS_ORIGINS"])
-          api.upload_folder(
-              repo_id=space,
-              repo_type="space",
-              folder_path="space",
-              commit_message=f"Deploy {os.environ['GITHUB_SHA'][:7]}",
-              delete_patterns="*",  # mirror: drop files removed from the repo
-          )
+          def fail(message: str) -> None:
+              # ::error:: lines become public annotations on the run
+              print(f"::error::{message}")
+              sys.exit(1)
+
+          token, space = os.environ.get("HF_TOKEN", ""), os.environ["HF_SPACE"].strip()
+          if not token:
+              fail("The HF_TOKEN secret is missing or empty (Settings > Secrets > Actions)")
+          api = HfApi(token=token)
+          try:
+              me = api.whoami()
+          except Exception as exc:
+              fail(f"Hugging Face rejected HF_TOKEN: {type(exc).__name__}: {exc}")
+          role = me.get("auth", {}).get("accessToken", {}).get("role")
+          print(f"Token belongs to {me['name']} (role: {role})")
+          if role == "read":
+              fail("HF_TOKEN is a read-only token; create one with Write access")
+          if space.split("/")[0].lower() != me["name"].lower():
+              print(f"::warning::HF_SPACE owner differs from the token owner {me['name']}")
+          try:
+              api.create_repo(space, repo_type="space", space_sdk="docker", exist_ok=True)
+              if os.environ.get("GROQ_API_KEY"):
+                  api.add_space_secret(space, "RAGFORGE_GROQ_API_KEY", os.environ["GROQ_API_KEY"])
+              if os.environ.get("CORS_ORIGINS"):
+                  api.add_space_variable(space, "RAGFORGE_CORS_ORIGINS", os.environ["CORS_ORIGINS"])
+              api.upload_folder(
+                  repo_id=space,
+                  repo_type="space",
+                  folder_path="space",
+                  commit_message=f"Deploy {os.environ['GITHUB_SHA'][:7]}",
+                  delete_patterns="*",  # mirror: drop files removed from the repo
+              )
+          except Exception as exc:
+              fail(f"Deploying {space} failed: {type(exc).__name__}: {str(exc)[:400]}")
           print(f"Deployed to https://huggingface.co/spaces/{space}")
           EOF
