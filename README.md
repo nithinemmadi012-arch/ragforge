@@ -1,49 +1,194 @@
 # RAGForge
 
-**A modular Document AI + RAG workbench.** Choose a component for every stage of the pipeline at runtime, then compare and benchmark the combinations:
+[![CI](https://github.com/nithinemmadi012-arch/ragforge/actions/workflows/ci.yml/badge.svg)](https://github.com/nithinemmadi012-arch/ragforge/actions/workflows/ci.yml)
+![Python 3.11](https://img.shields.io/badge/python-3.11-blue)
+![React + TypeScript](https://img.shields.io/badge/react-18%20%2B%20TypeScript-61dafb)
+![License: MIT](https://img.shields.io/badge/license-MIT-green)
+
+**A modular RAG and Document AI workbench.** Pick a component for every stage of the pipeline
+at runtime: parser, chunker, embedder, vector database, retriever, reranker, LLM. Then ask
+questions with citations, compare setups side by side, benchmark them on a QA set, or pull
+typed fields out of invoices and other documents.
 
 ```
- upload ──► Parser ──► Chunker ──► Embedder ──► Vector DB          (per collection)
+ upload ──► Parser ──► Chunker ──► Embedder ──► Vector DB                 (fixed per collection)
                                                     │
- question ──────────────► Retriever ──► Reranker ──► LLM ──► answer + citations   (per query)
+ question ───────────────► Retriever ──► Reranker ──► LLM ──► answer + citations   (per query)
+
+ document ──► Parser ──► Classifier ──► template ──► Extractor ──► typed fields + evidence
 ```
+
+## What you can do
+
+| Page | What it does |
+|---|---|
+| **Collections** | Build an ingestion pipeline from dropdowns, upload PDFs/images/DOCX, watch indexing live (server-sent events) |
+| **Playground** | Ask questions; streamed answers with page citations and per-stage timings |
+| **Compare** | Run one question through several retriever/reranker setups and see how the ranking changes |
+| **Evaluate** | Import or LLM-generate a QA set, benchmark collections × configs: Recall@k, nDCG, MRR, reranker lift, answer F1, p50/p95 latency |
+| **Document AI** | Classify a document and extract typed fields (invoice, receipt, resume or your own schema) with confidence scores and highlighted evidence |
+| **Parser Lab** | Run one file through several parsers and compare text quality and speed |
+
+## Components
+
+Every option below is a plug-in that registers itself. The UI lists whatever is installed and
+explains why the rest is unavailable (missing package or API key).
 
 | Stage | Options |
 |---|---|
-| Parser | PyMuPDF (+Tesseract fallback), pdfplumber, Docling, LlamaParse, Tesseract, EasyOCR, PaddleOCR, Auto |
-| Chunker | Fixed window, Recursive, Sentence, Markdown headers, Semantic |
-| Embedder | BGE small / base / M3, E5, MiniLM, Ollama embeddings, OpenAI, Hashing (offline) |
-| Vector DB | In-memory (numpy), Qdrant, Milvus, Pinecone, Weaviate |
-| Retriever | Dense, BM25, Hybrid (RRF), MMR |
+| Parser | PyMuPDF (+ OCR fallback), pdfplumber, Docling, LlamaParse, Tesseract, EasyOCR, PaddleOCR, DOCX, plain text, Auto |
+| Chunker | Fixed window, Recursive, Sentence, Markdown headers, Semantic (embedding breakpoints) |
+| Embedder | BGE small / base / M3, E5, MiniLM, Ollama, OpenAI, Hashing (offline) |
+| Vector DB | In-memory (NumPy), Qdrant, Milvus, Pinecone, Weaviate |
+| Retriever | Dense, BM25, Hybrid (reciprocal rank fusion), MMR |
 | Reranker | Cross-encoder (MiniLM, BGE), FlashRank, Bi-encoder, MMR, RRF ensemble, Cohere, Jina |
-| LLM | Ollama (any local model), Groq, any OpenAI-compatible endpoint |
+| LLM | Ollama (any local model), Groq, any OpenAI-compatible server |
+| Classifier | Keyword lexicon, LLM zero-shot, RoBERTa and DiT fine-tuned on RVL-CDIP |
+| Extractor | Label rules, LLM (JSON), Hybrid (rules first, LLM only for what they miss) |
 
-> 🚧 Work in progress. See [`docs/roadmap.md`](docs/roadmap.md).
+## Architecture
 
-## Quick start (backend)
+```mermaid
+flowchart LR
+    UI["React + TypeScript<br/>TanStack Query, SSE"] -->|REST / SSE| API["FastAPI routers"]
+    API --> SVC["Services (facades)<br/>collections · ingestion · query<br/>evaluation · document AI"]
+    SVC --> PB["PipelineBuilder"]
+    SVC --> JR["JobRunner<br/>(background jobs)"]
+    SVC --> REPO["Repositories<br/>SQLAlchemy: SQLite / Postgres"]
+    PB --> REG["Component registry<br/>(self-registering plug-ins)"]
+    REG --> P["Parsers"] & C["Chunkers"] & E["Embedders"] & V["Vector DB adapters"]
+    REG --> R["Retrievers"] & RR["Rerankers"] & L["LLMs"] & D["Classifiers / Extractors"]
+    E -.-> MC["Model cache<br/>(load once per process)"]
+    RR -.-> MC
+    D -.-> MC
+```
+
+The backend is layered: **domain** models (Pydantic) → **components** (one interface per stage)
+→ **pipeline** (builder, ingestion, query) → **services** → **API**. A single composition root
+([`core/container.py`](backend/app/core/container.py)) wires the concrete classes together, so
+tests can swap in their own settings, storage and fake LLM.
+
+### Design patterns
+
+| Pattern | Where |
+|---|---|
+| Strategy | Every stage is an interface ([`components/base.py`](backend/app/components/base.py)); implementations are interchangeable at runtime |
+| Registry + Abstract Factory + Flyweight | [`components/registry.py`](backend/app/components/registry.py): `@registry.register(...)` adds a component without editing anything else; instances are cached per params |
+| Builder | [`pipeline/builder.py`](backend/app/pipeline/builder.py) validates choices and assembles ingestion/query pipelines |
+| Template Method | `Parser.parse`, OCR parsers, `TextSplitterChunker`, `Classifier.classify`, `Extractor.extract` (shared validation and grounding) |
+| Chain of Responsibility | Auto parser (text layer → OCR per page); hybrid extractor (rules → LLM) |
+| Observer | [`pipeline/events.py`](backend/app/pipeline/events.py): the event bus feeds live job progress over SSE |
+| Decorator | `CachedEmbedder` adds an LRU cache around any embedder |
+| Adapter | One adapter per vector database SDK behind the `VectorStore` interface |
+| Composite | The RRF-ensemble reranker is built from other rerankers |
+| Repository + Facade | Repositories hide SQLAlchemy; services give routers one call per use case |
+| Dependency Injection | Composition root + FastAPI dependencies; no service builds its own collaborators |
+
+Contract tests run one behavioural suite against every vector store, so each adapter can
+replace any other (Liskov substitution). CI enforces this.
+
+### Algorithms written by hand
+
+| Algorithm | File | Notes |
+|---|---|---|
+| BM25 with an inverted index | [`algorithms/bm25.py`](backend/app/algorithms/bm25.py) | scores only documents that share a term with the query |
+| Heap top-k | [`algorithms/topk.py`](backend/app/algorithms/topk.py) | O(n log k) instead of sorting everything |
+| Reciprocal rank fusion, MMR | [`algorithms/fusion.py`](backend/app/algorithms/fusion.py) | hybrid retrieval and diversity reranking |
+| Recursive / sentence / semantic splitting | [`algorithms/splitters.py`](backend/app/algorithms/splitters.py) | semantic breakpoints at a percentile of cosine distance |
+| LRU cache | [`algorithms/lru.py`](backend/app/algorithms/lru.py) | O(1) get/put for the embedding cache |
+| OCR reading order | [`algorithms/layout.py`](backend/app/algorithms/layout.py) | sweep-line clustering of word boxes into lines |
+| IR metrics | [`algorithms/metrics.py`](backend/app/algorithms/metrics.py) | Recall/Precision/Hit@k, MRR, nDCG, percentiles, SQuAD-style F1/EM |
+| Myers bit-parallel approximate matching | [`algorithms/fuzzy.py`](backend/app/algorithms/fuzzy.py) | finds extracted values in OCR text in O(n·⌈m/w⌉); tested against the O(mn) dynamic programme |
+| Typed value parsing | [`algorithms/fieldtypes.py`](backend/app/algorithms/fieldtypes.py) | money (`₹1,00,000`, `1.234,56 €`, `$ 6 204,19`), dates in many formats, phones, emails |
+| Reservoir sampling, JSON recovery | [`evaluation/generation.py`](backend/app/evaluation/generation.py), [`algorithms/jsonscan.py`](backend/app/algorithms/jsonscan.py) | uniform passage sampling; a brace-depth scan pulls JSON out of chatty LLM replies |
+
+### How evaluation stays fair
+
+Ground truth is **chunk-independent**: each question lists evidence spans (text the right
+passage must contain), not chunk ids. A retrieved chunk counts as relevant if it contains a
+span, or at least 80% of its tokens. That keeps recall comparable across parsers, chunk sizes
+and embedders, which chunk-id labels cannot do.
+
+### How Document AI scores a field
+
+`confidence = extractor belief × grounding similarity × type validity`. Every value is located in
+the document text, first by exact match and then by approximate matching to tolerate OCR noise.
+A value that cannot be found is probably made up by the LLM, so it is flagged and its confidence
+is halved.
+
+## Quick start
+
+Requirements: Python 3.11, Node 20. Optional: Docker, Ollama, Tesseract.
+
+```bash
+# Backend
+cd backend
+python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
+pip install -e ".[dev]"                 # core; runs fully offline with the 'hashing' embedder
+pip install -e ".[ml,pdfplumber,ocr]"   # real embedders, rerankers, classifiers and OCR
+cp ../.env.example .env                 # optional: API keys, log location...
+uvicorn app.main:app --reload           # http://localhost:8000/docs
+
+# Frontend (second terminal)
+cd frontend
+npm install
+npm run dev                             # http://localhost:5173 (proxies /api to :8000)
+```
+
+For local LLMs, install [Ollama](https://ollama.com) and run `ollama pull llama3.2:3b`.
+
+### Everything in Docker
+
+```bash
+docker compose -f deploy/docker-compose.yml up -d web api qdrant ollama   # http://localhost:3000
+```
+
+The compose file also has Postgres, Milvus and Weaviate; start the services you need.
+
+## Tests
 
 ```bash
 cd backend
-python -m venv .venv && .venv/Scripts/activate      # or: source .venv/bin/activate
-pip install -e ".[dev]"            # core: runs with the offline 'hashing' embedder
-pip install -e ".[ml,pdfplumber]"  # real embedding + reranking models
-cp ../.env.example .env            # optional: API keys, log location, etc.
-uvicorn app.main:app --reload
+pytest                 # unit, API, pipeline and vector-store contract tests (no services needed)
+pytest -m slow         # real models: embedders, rerankers, semantic chunking, RVL-CDIP classifiers
+pytest -m integration  # vector DBs from docker compose
+ruff check . && mypy app
 ```
 
-Open http://localhost:8000/docs for the interactive API.
+On every push, CI runs lint, type checks, the tests with coverage, and the strict TypeScript build.
 
-```bash
-pytest            # unit + contract + API tests, no external services needed
+## Deploy
+
+**API on Hugging Face Spaces** (free CPU; the `demo` profile offers lightweight components only):
+
+1. Create a Space with the **Docker** SDK, e.g. `your-name/ragforge-api`.
+2. In this GitHub repo, add the secret `HF_TOKEN` (a write token) and the variable `HF_SPACE`
+   (`your-name/ragforge-api`). The [deploy workflow](.github/workflows/deploy-hf-space.yml)
+   then pushes the API on every change to `main`; you can also run it by hand.
+3. In the Space settings, add `RAGFORGE_GROQ_API_KEY` (for an LLM) and
+   `RAGFORGE_CORS_ORIGINS=["https://<your-app>.vercel.app"]`.
+
+**Web app on Vercel**: import the repo, set the root directory to `frontend`, and add the
+environment variable `VITE_API_URL=https://<your-name>-ragforge-api.hf.space`.
+
+## Project layout
+
 ```
-
-## Architecture highlights
-
-- **Strategy + Registry**: every stage is an interface. Implementations self-register with a decorator, so adding one never touches existing code (Open/Closed).
-- **Builder** assembles validated pipelines; **Observer** streams progress events; **Decorator** adds embedding caching; **Adapter** wraps each vector DB SDK; **Composite** builds the RRF-ensemble reranker out of other rerankers; **Repository** hides SQLAlchemy behind domain models.
-- **Contract tests** run one behavioural suite against every vector store (Liskov substitution, enforced in CI).
-- **Hand-written algorithms** with tests and Big-O notes: BM25 inverted index, heap top-k, RRF, MMR, recursive/semantic splitting, LRU cache, IR metrics (Recall@k, MRR, nDCG).
+backend/app/
+  algorithms/    hand-written algorithms (no framework imports)
+  components/    parsers, chunkers, embedders, vectorstores, retrievers, rerankers, llms,
+                 classifiers, extractors; base.py interfaces + registry.py
+  domain/        Pydantic models shared by every layer
+  pipeline/      builder, ingestion and query pipelines, event bus
+  evaluation/    scoring and synthetic QA generation
+  idp/           field templates and grounding
+  services/      use-case facades
+  infra/         SQLAlchemy tables, repositories, upload storage
+  api/v1/        FastAPI routers
+frontend/src/    API client + hooks, components, pages
+deploy/          docker compose, Hugging Face Space image
+```
 
 ## License
 
-MIT
+[MIT](LICENSE)

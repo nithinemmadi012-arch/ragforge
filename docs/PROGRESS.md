@@ -18,20 +18,20 @@ npm run dev      # http://localhost:5173, proxies /api to :8000
 Disk layout: code and venvs on C: (`C:\dev`); bulky data on D: (`D:\dev`): HF/pip/npm caches,
 Ollama models, Docker data. `~\.cache` is a junction to `D:\dev\cache\dotcache`.
 
-## Status (~65% overall)
+## Status (~95%: code complete; going live is the last step)
 
 | Area | State |
 |---|---|
-| Backend core: registry, pipelines, services, SQLAlchemy tables, API, logging | ✅ done: 95 tests, ruff + mypy clean, 81% coverage |
-| Chunkers (fixed, recursive, sentence, markdown, semantic) | ✅ code; semantic needs `ml` extra |
+| Backend core: registry, pipelines, services, SQLAlchemy tables, API, logging | ✅ 132 tests + 7 real-model tests, ruff + mypy clean, 83% coverage |
+| Chunkers (fixed, recursive, sentence, markdown, semantic) | ✅ all verified (semantic with a real embedder) |
 | Retrievers (dense, BM25, hybrid RRF, MMR) | ✅ tested |
-| Rerankers (none, cross-encoder ×3, FlashRank, bi-encoder, MMR, RRF ensemble, Cohere, Jina) | ✅ code; model ones untested (need `ml` extra) |
-| Parsers (PyMuPDF, pdfplumber, Docling, LlamaParse, Tesseract, EasyOCR, PaddleOCR, Auto, plain-text, docx) + Parser Lab `/parse` | ✅ code; only PyMuPDF tested |
-| Vector DBs (in-memory, Qdrant, Milvus, Pinecone, Weaviate) | ✅ code; in-memory + Qdrant embedded pass contract tests |
-| LLMs (Ollama, OpenAI-compatible, Groq) | ✅ code; tests use a fake LLM |
-| Frontend (React + TS + Vite + Tailwind + TanStack Query) | ✅ all 5 pages built; strict TS build passes; flow verified through the dev proxy |
-| Evaluation (Phase 6) | ✅ backend + API + Evaluate page; API covered by tests; page builds but not yet checked in a browser |
-| IDP extraction, deploy | ⏳ not started |
+| Rerankers (cross-encoder, FlashRank, bi-encoder, MMR, RRF ensemble, Cohere, Jina) | ✅ local models verified; Cohere/Jina need keys |
+| Parsers | ✅ PyMuPDF, pdfplumber, EasyOCR, Auto verified; Docling/Paddle/Tesseract/LlamaParse not installed locally |
+| Vector DBs (in-memory, Qdrant, Milvus, Pinecone, Weaviate) | ✅ in-memory + Qdrant embedded pass contract tests; others need Docker/keys |
+| LLMs (Ollama, OpenAI-compatible, Groq) | ✅ code; tests use a fake LLM (no Ollama or Groq key on this machine yet) |
+| Evaluation (Phase 6) | ✅ backend, API, Evaluate page |
+| Document AI (Phase 7) | ✅ classifiers (keyword, LLM, RoBERTa, DiT verified), extractors (regex, LLM, hybrid), Document AI page; live-checked on the sample PDF and a scanned JPG |
+| Deploy (Phase 8) | ✅ HF Space image + GitHub workflow, Vercel config, nginx web image + compose service, README, LICENSE. ⏳ not yet live; Docker images not built locally (no Docker installed) |
 
 ### Frontend: done
 - `src/api/`: types, client, SSE reader (`streamQuery`, `watchJob`), React Query hooks
@@ -55,12 +55,18 @@ Fixed: `auto` parser imported Pillow even for text-only PDFs.
 - Frontend: `pages/EvaluatePage.tsx` (datasets, run builder, run list), `components/evaluation.tsx` (sortable
   leaderboard, best-in-column highlight, CSV export, per-question drill-down), `lib/datasetIO.ts` (RFC 4180 CSV parser).
 
+### Document AI (Phase 7): how it works
+- Component kinds `classifier` and `extractor` (`app/components/classifiers`, `app/components/extractors`).
+- Typed values parsed by `app/algorithms/fieldtypes.py`; each value grounded in the text by `app/idp/grounding.py`
+  (exact, then Myers approximate match from `app/algorithms/fuzzy.py`); confidence = belief × similarity × validity.
+- Templates in `app/idp/templates.py`; "auto" picks one from the predicted document type.
+- API: `GET /api/v1/idp/templates`, `POST /api/v1/idp/extract` (multipart: file + `options` JSON).
+- Seen on the scanned invoice: rules cannot split two-column "Seller / Client" blocks; that is the hybrid/LLM extractor's job.
+
 ### Next steps
-1. Visual pass in a browser + polish (user feedback)
-2. Install `ml` extra into `C:\dev\envs\ragforge` (models download to D: via the `.cache` junction) and test real embedders/rerankers
-3. Browser check of the Evaluate page with a real run
-4. Phase 7: IDP field extraction (port from IDC_IDP)
-5. Phase 8: deploy + README polish
+1. Go live: HF Space (API) + Vercel (web). Steps in README "Deploy"; needs the owner's HF and Vercel accounts and a Groq key.
+2. Browser pass over all pages + a demo GIF for the README.
+3. Optional: install Docker Desktop/Ollama/Tesseract to `D:\dev\tools` and run `pytest -m integration`.
 
 ## Open items for the owner
 - Git identity set for this repo (nithinemmadi012-arch). Code is on https://github.com/nithinemmadi012-arch/ragforge (branch `main`).

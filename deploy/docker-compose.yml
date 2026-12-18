@@ -1,9 +1,15 @@
-# Full local stack: API + Postgres + every self-hostable vector DB + Ollama.
-#   docker compose -f deploy/docker-compose.yml up -d
-# Start only what you need, e.g.:  docker compose -f deploy/docker-compose.yml up -d api qdrant
+# Full local stack: web app + API + Postgres + every self-hostable vector DB + Ollama.
+#   docker compose -f deploy/docker-compose.yml up -d      -> http://localhost:3000
+# Start only what you need, e.g.:  docker compose -f deploy/docker-compose.yml up -d web api qdrant
 name: ragforge
 
 services:
+  web:
+    build:
+      context: ../frontend
+    ports: ["3000:80"]
+    depends_on: [api]
+
   api:
     build:
       context: ../backend

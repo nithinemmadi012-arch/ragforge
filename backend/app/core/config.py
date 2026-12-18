@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     # postgresql+psycopg://ragforge:ragforge@localhost:5432/ragforge
     database_url: str = ""
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
+    # Optional regex for extra origins, e.g. Vercel preview URLs:
+    # https://ragforge(-[a-z0-9-]+)?\.vercel\.app
+    cors_origin_regex: str | None = None
 
     # --- logging ---
     log_level: str = "INFO"  # DEBUG | INFO | WARNING | ERROR
