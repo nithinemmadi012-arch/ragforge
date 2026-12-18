@@ -5,15 +5,18 @@ _Last updated: 2026-12-19_
 ## How to resume
 
 ```bash
-# Backend (venv lives outside the repo)
-cd Desktop/ragforge/backend
-../../Environmnets/ragforge/Scripts/python.exe -m pytest -q          # 72 tests should pass
-../../Environmnets/ragforge/Scripts/python.exe -m uvicorn app.main:app --reload
+# Backend (venv lives outside the repo, on the SSD; installed with .[dev,qdrant])
+cd C:/dev/projects/ragforge/backend
+C:/dev/envs/ragforge/Scripts/python.exe -m pytest -q          # all tests should pass
+C:/dev/envs/ragforge/Scripts/python.exe -m uvicorn app.main:app --reload
 
 # Frontend (node_modules already installed)
-cd Desktop/ragforge/frontend
+cd C:/dev/projects/ragforge/frontend
 npm run dev      # http://localhost:5173, proxies /api to :8000
 ```
+
+Disk layout: code and venvs on C: (`C:\dev`); bulky data on D: (`D:\dev`): HF/pip/npm caches,
+Ollama models, Docker data. `~\.cache` is a junction to `D:\dev\cache\dotcache`.
 
 ## Status (~55% overall)
 
@@ -43,13 +46,12 @@ Fixed: `auto` parser imported Pillow even for text-only PDFs.
 
 ### Next steps
 1. Visual pass in a browser + polish (user feedback)
-2. Install `ml` extra (after pausing OneDrive) and test real embedders/rerankers
+2. Install `ml` extra into `C:\dev\envs\ragforge` (models download to D: via the `.cache` junction) and test real embedders/rerankers
 3. Phase 6: evaluation (QA set, Recall@k/MRR/nDCG benchmark grid, Evaluate page)
 4. Phase 7: IDP field extraction (port from IDC_IDP)
 5. Phase 8: deploy + README polish
 
 ## Open items for the owner
 - Git identity set for this repo (nithinemmadi012-arch). Code is on https://github.com/nithinemmadi012-arch/ragforge (branch `main`).
-- Pause OneDrive sync for `Desktop/Environmnets` before installing the `ml` extra (~2 GB)
-- Install Docker Desktop, Ollama, Tesseract; get free Pinecone / Groq keys when needed
+- Install Docker Desktop, Ollama, Tesseract to `D:\dev\tools` (data on D:); get free Pinecone / Groq keys when needed
 - Rotate the LlamaParse key hardcoded in the old `IDC_IDP/idp/idp_core/parsers/llama_parser.py`

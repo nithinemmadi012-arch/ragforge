@@ -7,6 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from app.domain.evaluation import EvalCase
 from app.domain.models import CollectionConfig, ComponentChoice, QueryOptions
 
 
@@ -40,6 +41,21 @@ class ErrorResponse(BaseModel):
     message: str
     details: dict[str, Any] = Field(default_factory=dict)
     request_id: str | None = None
+
+
+class CreateDatasetRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    description: str = Field("", max_length=2000)
+    cases: list[EvalCase] = Field(..., min_length=1, max_length=500)
+
+
+class GenerateDatasetRequest(BaseModel):
+    collection_id: str
+    name: str = Field(..., min_length=1, max_length=120)
+    llm: ComponentChoice = Field(
+        default_factory=lambda: ComponentChoice(name="ollama", params={"model": "llama3.2:3b"})
+    )
+    num_questions: int = Field(10, ge=1, le=25)
 
 
 class QueryLogEntry(BaseModel):

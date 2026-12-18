@@ -9,6 +9,7 @@ from app.components.registry import ComponentRegistry, registry
 from app.core.config import Settings
 from app.core.logging import get_logger
 from app.infra.db import Database
+from app.infra.eval_repositories import EvalDatasetRepository, EvalRunRepository
 from app.infra.repositories import (
     CollectionRepository,
     DocumentRepository,
@@ -17,6 +18,7 @@ from app.infra.repositories import (
 )
 from app.infra.storage import UploadStorage
 from app.services.collections import CollectionService
+from app.services.evaluation import EvaluationService
 from app.services.ingestion import IngestionService
 from app.services.jobs import JobRunner
 from app.services.parsing import ParsingService
@@ -34,12 +36,15 @@ class Container:
     documents_repo: DocumentRepository
     jobs_repo: JobRepository
     query_logs: QueryLogRepository
+    eval_datasets: EvalDatasetRepository
+    eval_runs: EvalRunRepository
     storage: UploadStorage
     runner: JobRunner
     collections: CollectionService
     ingestion: IngestionService
     query: QueryService
     parsing: ParsingService
+    evaluation: EvaluationService
 
     @classmethod
     def build(
@@ -54,12 +59,19 @@ class Container:
         documents_repo = DocumentRepository(db)
         jobs_repo = JobRepository(db)
         query_logs = QueryLogRepository(db)
+        eval_datasets = EvalDatasetRepository(db)
+        eval_runs = EvalRunRepository(db)
         storage = UploadStorage(settings.upload_dir, settings.max_upload_bytes)
         runner = JobRunner(settings.ingest_workers)
 
         stale = jobs_repo.fail_unfinished("Interrupted: the server restarted while this job ran")
         if stale:
             log.warning("Marked %d interrupted job(s) as failed", stale)
+        stale_runs = eval_runs.fail_unfinished(
+            "Interrupted: the server restarted while this evaluation ran"
+        )
+        if stale_runs:
+            log.warning("Marked %d interrupted evaluation run(s) as failed", stale_runs)
 
         return cls(
             settings=settings,
@@ -69,6 +81,8 @@ class Container:
             documents_repo=documents_repo,
             jobs_repo=jobs_repo,
             query_logs=query_logs,
+            eval_datasets=eval_datasets,
+            eval_runs=eval_runs,
             storage=storage,
             runner=runner,
             collections=CollectionService(collections_repo, reg, storage, settings),
@@ -77,6 +91,9 @@ class Container:
             ),
             query=QueryService(collections_repo, query_logs, reg, settings),
             parsing=ParsingService(reg, storage, settings),
+            evaluation=EvaluationService(
+                eval_datasets, eval_runs, collections_repo, reg, settings, runner
+            ),
         )
 
     def close(self) -> None:

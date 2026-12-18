@@ -4,45 +4,10 @@ pymupdf -> recursive -> hashing embedder -> in-memory store -> retrievers -> fak
 from __future__ import annotations
 
 import json
-import time
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-
-CONFIG = {
-    "parser": {"name": "pymupdf", "params": {"ocr_fallback": False}},
-    "chunker": {"name": "recursive", "params": {"chunk_size": 400, "chunk_overlap": 50}},
-    "embedder": {"name": "hashing"},
-    "vector_store": {"name": "in-memory"},
-}
-
-
-def _wait_for_job(client: TestClient, job_id: str, timeout: float = 30) -> dict:
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        job = client.get(f"/api/v1/jobs/{job_id}").json()
-        if job["status"] in ("succeeded", "failed"):
-            return job
-        time.sleep(0.1)
-    raise AssertionError("job did not finish in time")
-
-
-@pytest.fixture
-def ready_collection(client: TestClient, invoice_pdf: Path) -> str:
-    resp = client.post("/api/v1/collections", json={"name": "invoices", "config": CONFIG})
-    assert resp.status_code == 201, resp.text
-    cid = resp.json()["id"]
-    with invoice_pdf.open("rb") as fh:
-        resp = client.post(
-            f"/api/v1/collections/{cid}/documents",
-            files=[("files", ("invoice.pdf", fh, "application/pdf"))],
-        )
-    assert resp.status_code == 202, resp.text
-    job = _wait_for_job(client, resp.json()[0]["id"])
-    assert job["status"] == "succeeded", job
-    assert set(job["timings_ms"]) >= {"parse", "chunk", "embed", "index", "total"}
-    return cid
 
 
 def test_health_and_components(client: TestClient) -> None:
@@ -131,7 +96,9 @@ def test_query_history_is_recorded(client: TestClient, ready_collection: str) ->
     assert history[0]["question"] == "history check"
 
 
-def test_errors_are_structured(client: TestClient, ready_collection: str) -> None:
+def test_errors_are_structured(
+    client: TestClient, ready_collection: str, collection_config: dict
+) -> None:
     missing = client.get("/api/v1/collections/does-not-exist")
     assert missing.status_code == 404 and missing.json()["error"] == "NotFoundError"
     bad = client.post(
@@ -144,7 +111,7 @@ def test_errors_are_structured(client: TestClient, ready_collection: str) -> Non
         files=[("files", ("evil.pdf", b"MZ not a pdf", "application/pdf"))],
     )
     assert fake.status_code == 415
-    dup = client.post("/api/v1/collections", json={"name": "invoices", "config": CONFIG})
+    dup = client.post("/api/v1/collections", json={"name": "invoices", "config": collection_config})
     assert dup.status_code == 409
 
 
@@ -153,8 +120,10 @@ def test_delete_collection(client: TestClient, ready_collection: str) -> None:
     assert client.get(f"/api/v1/collections/{ready_collection}").status_code == 404
 
 
-def test_job_events_stream(client: TestClient, invoice_pdf: Path) -> None:
-    cid = client.post("/api/v1/collections", json={"name": "sse", "config": CONFIG}).json()["id"]
+def test_job_events_stream(client: TestClient, invoice_pdf: Path, collection_config: dict) -> None:
+    cid = client.post(
+        "/api/v1/collections", json={"name": "sse", "config": collection_config}
+    ).json()["id"]
     with invoice_pdf.open("rb") as fh:
         job = client.post(
             f"/api/v1/collections/{cid}/documents",

@@ -6,8 +6,9 @@ Run locally:  uvicorn app.main:app --reload   (from the backend/ folder)
 from __future__ import annotations
 
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
+from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -15,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app import __version__
+from app.api.v1.evaluation import router as eval_router
 from app.api.v1.routes import router
 from app.core.config import Settings, get_settings
 from app.core.container import Container
@@ -110,12 +112,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+        errors = _json_safe_errors(exc.errors())
+        first = errors[0] if errors else {}
+        where = ".".join(str(p) for p in first.get("loc", ()) if p != "body")
+        message = first.get("msg", "Invalid request")
         return JSONResponse(
             status_code=422,
             content={
                 "error": "ValidationError",
-                "message": "Invalid request",
-                "details": {"errors": exc.errors()},
+                "message": f"{where}: {message}" if where else message,
+                "details": {"errors": errors},
                 "request_id": request_id_var.get(),
             },
         )
@@ -134,7 +140,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     app.include_router(router)
+    app.include_router(eval_router)
     return app
+
+
+def _json_safe_errors(errors: Sequence[Any]) -> list[dict[str, Any]]:
+    """Pydantic puts the raw exception in ``ctx`` when a custom validator raises
+    (e.g. ``{"error": ValueError(...)}``). That isn't JSON, so stringify ``ctx``."""
+    safe: list[dict[str, Any]] = []
+    for err in errors:
+        item = dict(err)
+        if isinstance(item.get("ctx"), dict):
+            item["ctx"] = {
+                k: v if isinstance(v, str | int | float | bool) else str(v)
+                for k, v in item["ctx"].items()
+            }
+        item.pop("url", None)
+        safe.append(item)
+    return safe
 
 
 app = create_app()
