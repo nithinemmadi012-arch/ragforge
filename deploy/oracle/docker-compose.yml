@@ -1,0 +1,56 @@
+# Production stack for one always-on VM (e.g. Oracle Cloud Always Free, Ampere ARM).
+#   API (all components) + Qdrant + Ollama (local LLM) behind Caddy (automatic HTTPS).
+# Run from this folder:  RAGFORGE_DOMAIN=1-2-3-4.sslip.io docker compose up -d --build
+name: ragforge-prod
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      RAGFORGE_DOMAIN: ${RAGFORGE_DOMAIN:?set RAGFORGE_DOMAIN, e.g. 1-2-3-4.sslip.io}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [api]
+
+  api:
+    build:
+      context: ../../backend
+      args:
+        EXTRAS: "ml,pdfplumber,ocr,qdrant"
+    restart: unless-stopped
+    env_file:
+      - path: ./.env
+        required: false
+    environment:
+      RAGFORGE_OLLAMA_BASE_URL: http://ollama:11434
+      RAGFORGE_QDRANT_URL: http://qdrant:6333
+      RAGFORGE_CORS_ORIGINS: '["https://ragforge-two.vercel.app","http://localhost:5173"]'
+      RAGFORGE_CORS_ORIGIN_REGEX: 'https://ragforge-[a-z0-9-]+\.vercel\.app'
+      RAGFORGE_MAX_UPLOAD_MB: "20"
+      RAGFORGE_LOG_CONSOLE_COLOR: "false"
+    volumes: ["api-data:/data"]
+    depends_on: [qdrant, ollama]
+
+  qdrant:
+    image: qdrant/qdrant:v1.12.4
+    restart: unless-stopped
+    volumes: ["qdrant-data:/qdrant/storage"]
+
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    environment:
+      OLLAMA_KEEP_ALIVE: "-1"     # keep the model loaded: fast answers, and the VM never looks idle
+      OLLAMA_NUM_PARALLEL: "2"
+    volumes: ["ollama-data:/root/.ollama"]
+
+volumes:
+  caddy-data:
+  caddy-config:
+  api-data:
+  qdrant-data:
+  ollama-data:

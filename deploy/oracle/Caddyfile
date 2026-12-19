@@ -1,0 +1,9 @@
+# Caddy gets and renews a Let's Encrypt certificate for the domain by itself.
+# sslip.io turns any IP into a hostname (1-2-3-4.sslip.io -> 1.2.3.4), so no domain purchase is needed.
+{$RAGFORGE_DOMAIN} {
+	encode gzip
+	reverse_proxy api:8000 {
+		# server-sent events (job progress, streamed answers) must flow immediately
+		flush_interval -1
+	}
+}
