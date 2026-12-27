@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 
 from app.core.container import Container
 from app.domain.models import DocumentStatus, JobStatus
 from app.infra.repositories import DocumentRepository
-from tests.api.conftest import wait_for_job
 
 TEXT_CONFIG = {
     "parser": {"name": "auto"},
@@ -16,6 +17,16 @@ TEXT_CONFIG = {
     "embedder": {"name": "hashing"},
     "vector_store": {"name": "in-memory"},
 }
+
+
+def wait_for_job(client: TestClient, job_id: str, timeout: float = 30) -> dict:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        job = client.get(f"/api/v1/jobs/{job_id}").json()
+        if job["status"] in ("succeeded", "failed"):
+            return dict(job)
+        time.sleep(0.1)
+    raise AssertionError("job did not finish in time")
 
 
 def _container(client: TestClient) -> Container:
