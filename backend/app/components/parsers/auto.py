@@ -8,7 +8,9 @@ right treatment page by page.
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -31,6 +33,12 @@ class AutoParams(BaseModel):
     )
     min_chars_for_text_layer: int = Field(25, ge=0)
     dpi: int = Field(300, ge=72, le=600)
+    max_megapixels: float = Field(
+        12.0,
+        ge=1.0,
+        le=100.0,
+        description="Cap on the image size sent to OCR (memory guard for small hosts)",
+    )
 
 
 @registry.register(
@@ -91,11 +99,11 @@ class AutoParser(Parser):
                     log.warning("Page %d looks scanned but no OCR engine is available", number)
                     pages.append(Page(number=number, text=text, blocks=blocks))
                     continue
-                # Pillow is only needed for OCR: an OCR engine being available implies it is installed
-                from PIL import Image
-
-                pix = page.get_pixmap(dpi=self.params.dpi)
-                image = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+                image = (
+                    self._load_image(path)
+                    if path.suffix.lower() in IMAGE_EXTENSIONS
+                    else self._render_page(page)
+                )
                 ocr_text, ocr_blocks = engine.ocr_image(image)
                 routes[engine.name] = routes.get(engine.name, 0) + 1
                 pages.append(
@@ -111,3 +119,29 @@ class AutoParser(Parser):
         return ParsedDocument(
             source=path.name, parser=self.name, pages=pages, metadata={"routes": routes}
         )
+
+    # Pillow is only needed for OCR: an OCR engine being available implies it is installed
+    def _max_pixels(self) -> int:
+        return int(self.params.max_megapixels * 1_000_000)
+
+    def _load_image(self, path: Path) -> Any:
+        """Image files are OCR'd at their own resolution. Re-rendering them as a
+        PDF page at 300 dpi would blow a 2,000 px scan up to ~8,000 px (~300 MB)."""
+        from PIL import Image
+
+        with Image.open(path) as img:
+            image = img.convert("RGB")
+        if image.width * image.height > self._max_pixels():
+            scale = math.sqrt(self._max_pixels() / (image.width * image.height))
+            image = image.resize((int(image.width * scale), int(image.height * scale)))
+        return image
+
+    def _render_page(self, page: Any) -> Any:
+        """Render a scanned PDF page at ``dpi``, lowered if needed to stay under the cap."""
+        from PIL import Image
+
+        width_in, height_in = page.rect.width / 72, page.rect.height / 72
+        fit_dpi = math.sqrt(self._max_pixels() / max(width_in * height_in, 1e-6))
+        dpi = max(20, int(min(self.params.dpi, fit_dpi)))  # the cap wins over the dpi
+        pix = page.get_pixmap(dpi=dpi)
+        return Image.frombytes("RGB", (pix.width, pix.height), pix.samples)

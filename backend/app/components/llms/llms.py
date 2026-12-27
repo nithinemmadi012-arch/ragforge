@@ -190,7 +190,11 @@ class OpenAICompatibleLLM(LLM):
             ) from exc
         except httpx.HTTPError as exc:
             raise ExternalServiceError(f"{self.provider} request failed: {exc}") from exc
-        return resp.json()["choices"][0]["message"]["content"] or ""
+        return self._clean(resp.json()["choices"][0]["message"]["content"] or "")
+
+    def _clean(self, text: str) -> str:
+        """Hook for provider quirks in generated text (identity by default)."""
+        return text
 
     def stream(self, messages: Sequence[ChatMessage]) -> Iterator[str]:
         try:
@@ -215,7 +219,7 @@ class OpenAICompatibleLLM(LLM):
                     choices = json.loads(data).get("choices") or [{}]
                     token = choices[0].get("delta", {}).get("content")
                     if token:
-                        yield token
+                        yield self._clean(token)
         except httpx.HTTPError as exc:
             raise ExternalServiceError(f"{self.provider} request failed: {exc}") from exc
 
@@ -269,3 +273,9 @@ class GroqLLM(OpenAICompatibleLLM):
         elif model.startswith("qwen/"):
             payload["reasoning_format"] = "hidden"
         return payload
+
+    # gpt-oss cites as 【1】; the app (and the citation checker) expects [1]
+    _CITATION_BRACKETS = str.maketrans({"\u3010": "[", "\u3011": "]"})
+
+    def _clean(self, text: str) -> str:
+        return text.translate(self._CITATION_BRACKETS)

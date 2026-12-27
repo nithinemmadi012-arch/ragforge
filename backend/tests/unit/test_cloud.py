@@ -290,3 +290,9 @@ def test_groq_reasoning_models_get_reasoning_settings(settings: Settings) -> Non
     assert qwen._payload(msgs, True)["reasoning_format"] == "hidden"  # type: ignore[attr-defined]
     other = registry.llm("groq", {"model": "some/other-model"}, settings=s, cache=False)
     assert "reasoning_effort" not in other._payload(msgs, False)  # type: ignore[attr-defined]
+
+
+def test_groq_normalises_gpt_oss_citation_brackets(settings: Settings) -> None:
+    s = _with(settings, groq_api_key=SecretStr("gsk_test"))
+    llm = registry.llm("groq", settings=s, cache=False)
+    assert llm._clean("Total is 5 \u30101\u3011 and \u30102\u3011") == "Total is 5 [1] and [2]"  # type: ignore[attr-defined]

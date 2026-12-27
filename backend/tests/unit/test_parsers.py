@@ -39,3 +39,32 @@ def test_ocr_boxes_regroup_into_reading_order() -> None:
     assert [ln.text for ln in lines] == ["Hello World", "Total: $42"]
     assert lines_to_text(lines) == "Hello World\n\nTotal: $42"
     assert lines[0].confidence == pytest.approx(0.925)
+
+
+def test_auto_ocr_images_keep_native_size_and_respect_the_cap(tmp_path: Path, settings) -> None:  # type: ignore[no-untyped-def]
+    pil = pytest.importorskip("PIL.Image")
+    from app.components.registry import registry
+
+    small = tmp_path / "small.png"
+    pil.new("RGB", (1200, 1600), "white").save(small)
+    big = tmp_path / "big.png"
+    pil.new("RGB", (5000, 6000), "white").save(big)  # 30 MP
+
+    auto = registry.parser("auto", {"max_megapixels": 4}, settings=settings, cache=False)
+    assert auto._load_image(small).size == (1200, 1600)  # type: ignore[attr-defined]
+    w, h = auto._load_image(big).size  # type: ignore[attr-defined]
+    assert w * h <= 4_000_000 and abs(w / h - 5000 / 6000) < 0.01
+
+
+def test_auto_render_page_lowers_dpi_for_huge_pages(settings) -> None:  # type: ignore[no-untyped-def]
+    pytest.importorskip("PIL.Image")
+    import pymupdf
+
+    from app.components.registry import registry
+
+    auto = registry.parser("auto", {"max_megapixels": 2}, settings=settings, cache=False)
+    doc = pymupdf.open()
+    page = doc.new_page(width=2000, height=2800)  # a page as big as a 2000x2800 px scan
+    image = auto._render_page(page)  # type: ignore[attr-defined]
+    assert image.width * image.height <= 2_100_000
+    doc.close()
