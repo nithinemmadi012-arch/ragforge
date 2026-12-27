@@ -52,6 +52,8 @@ class Settings(BaseSettings):
     #: Files per upload request; each is held in memory until it is stored
     max_upload_files: Annotated[int, Field(ge=1, le=200)] = 20
     ingest_workers: int = 2
+    #: A queued/running job or evaluation with no progress for this long is failed
+    stale_job_minutes: Annotated[int, Field(ge=1)] = 10
     #: Document vectors kept per embedder (query vectors: a tenth). ~4 KB each at 1024d
     embedding_cache_size: Annotated[int, Field(ge=1)] = 50_000
     # SQLAlchemy URL. Empty = SQLite file in data_dir. Postgres example:

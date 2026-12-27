@@ -253,6 +253,7 @@ class EvaluationService:
             self.runs.update(
                 run_id,
                 status=JobStatus.SUCCEEDED,
+                error=None,
                 progress=1.0,
                 message=f"Completed {len(results)} configuration(s)"
                 + (f", {failed_cells} could not run" if failed_cells else ""),

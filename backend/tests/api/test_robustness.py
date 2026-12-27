@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -126,15 +127,37 @@ def test_a_failing_index_step_marks_the_document_failed_and_cleans_up(
     assert calls and calls[-1] == doc["id"] and len(calls) >= 2
 
 
-def test_unfinished_documents_are_failed_on_restart(client: TestClient) -> None:
+def test_sweeper_fails_only_work_whose_worker_died(client: TestClient) -> None:
+    """A deploy overlaps old and new instances: the new one must not fail jobs
+    the old one is still running, only those that stopped making progress."""
+    from sqlalchemy import select, update
+
+    from app.infra.db import DocumentRow, JobRow
+
     c = _container(client)
     cid = _collection(client)
-    _upload(client, cid, "a.txt", "Ready document.")
-    doc_id = client.get(f"/api/v1/collections/{cid}/documents").json()[0]["id"]
-    c.documents_repo.update(doc_id, status=DocumentStatus.PROCESSING)
-    assert c.documents_repo.fail_unfinished("Interrupted") == 1
-    doc = c.documents_repo.get(doc_id)
-    assert doc.status == DocumentStatus.FAILED and doc.error == "Interrupted"
+    _upload(client, cid, "a.txt", "First document.")
+    _upload(client, cid, "b.txt", "Second document.")
+    docs = client.get(f"/api/v1/collections/{cid}/documents").json()
+    with c.db.session() as s:
+        jobs = {r.document_id: r.id for r in s.scalars(select(JobRow))}
+    long_ago = datetime.now(UTC) - timedelta(minutes=30)
+    dead, alive = docs[0]["id"], docs[1]["id"]
+    with c.db.session.begin() as s:
+        s.execute(update(DocumentRow).values(status="processing", created_at=long_ago))
+        s.execute(
+            update(JobRow)
+            .where(JobRow.document_id == dead)
+            .values(status="running", updated_at=long_ago)
+        )
+        s.execute(update(JobRow).where(JobRow.document_id == alive).values(status="running"))
+
+    counts = c.sweeper.sweep()
+    assert counts["jobs"] == 1 and counts["documents"] == 1
+    assert c.jobs_repo.get(jobs[dead]).status == JobStatus.FAILED
+    assert c.documents_repo.get(dead).status == DocumentStatus.FAILED
+    assert c.jobs_repo.get(jobs[alive]).status == JobStatus.RUNNING  # still progressing
+    assert c.documents_repo.get(alive).status == DocumentStatus.PROCESSING
 
 
 def test_upload_rejects_too_many_files_at_once(client: TestClient) -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import delete, select, update
@@ -154,11 +155,15 @@ class EvalRunRepository:
             if result.rowcount == 0:  # type: ignore[attr-defined]
                 raise NotFoundError(f"Evaluation run '{run_id}' not found")
 
-    def fail_unfinished(self, reason: str) -> int:
+    def fail_unfinished(self, reason: str, *, older_than: timedelta) -> int:
+        """Fail runs with no progress for ``older_than`` (see JobRepository)."""
         with self.db.session.begin() as s:
             result = s.execute(
                 update(EvalRunRow)
-                .where(EvalRunRow.status.in_([JobStatus.QUEUED.value, JobStatus.RUNNING.value]))
+                .where(
+                    EvalRunRow.status.in_([JobStatus.QUEUED.value, JobStatus.RUNNING.value]),
+                    EvalRunRow.updated_at < utcnow() - older_than,
+                )
                 .values(status=JobStatus.FAILED.value, error=reason, updated_at=utcnow())
             )
             return int(result.rowcount or 0)  # type: ignore[attr-defined]

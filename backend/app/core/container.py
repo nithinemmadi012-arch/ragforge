@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import timedelta
 
 from app.components.registry import ComponentRegistry, registry
 from app.core.config import Settings
@@ -22,7 +23,7 @@ from app.services.collections import CollectionService
 from app.services.evaluation import EvaluationService
 from app.services.idp import IdpService
 from app.services.ingestion import IngestionService
-from app.services.jobs import JobRunner
+from app.services.jobs import JobRunner, StaleWorkSweeper
 from app.services.parsing import ParsingService
 from app.services.query import QueryService
 
@@ -44,6 +45,7 @@ class Container:
     runner: JobRunner
     #: Evaluations get their own worker so a long run never blocks uploads
     eval_runner: JobRunner
+    sweeper: StaleWorkSweeper
     collections: CollectionService
     ingestion: IngestionService
     query: QueryService
@@ -72,18 +74,13 @@ class Container:
         runner = JobRunner(settings.ingest_workers)
         eval_runner = JobRunner(1)
 
-        interrupted = "Interrupted: the server restarted while this job ran"
-        stale = jobs_repo.fail_unfinished(interrupted)
-        stale_docs = documents_repo.fail_unfinished(interrupted)
-        if stale or stale_docs:
-            log.warning(
-                "Marked %d interrupted job(s) and %d document(s) as failed", stale, stale_docs
-            )
-        stale_runs = eval_runs.fail_unfinished(
-            "Interrupted: the server restarted while this evaluation ran"
+        sweeper = StaleWorkSweeper(
+            jobs_repo,
+            documents_repo,
+            eval_runs,
+            stale_after=timedelta(minutes=settings.stale_job_minutes),
         )
-        if stale_runs:
-            log.warning("Marked %d interrupted evaluation run(s) as failed", stale_runs)
+        sweeper.start()
 
         return cls(
             settings=settings,
@@ -98,6 +95,7 @@ class Container:
             storage=storage,
             runner=runner,
             eval_runner=eval_runner,
+            sweeper=sweeper,
             collections=CollectionService(collections_repo, reg, storage, settings),
             ingestion=IngestionService(
                 collections_repo, documents_repo, jobs_repo, storage, runner, reg, settings
@@ -113,4 +111,5 @@ class Container:
     def close(self) -> None:
         self.runner.shutdown(wait=False)
         self.eval_runner.shutdown(wait=False)
+        self.sweeper.stop()
         self.db.dispose()

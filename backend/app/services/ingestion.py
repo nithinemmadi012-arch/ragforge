@@ -125,9 +125,10 @@ class IngestionService:
                 status=DocumentStatus.READY,
                 page_count=ctx.parsed.page_count,
                 chunk_count=len(ctx.chunks),
+                error=None,  # in case a sweep wrongly marked a slow job interrupted
             )
             self.collections.refresh_counts(collection.id)
-            self.jobs.update(job.id, status=JobStatus.SUCCEEDED, message="Completed")
+            self.jobs.update(job.id, status=JobStatus.SUCCEEDED, message="Completed", error=None)
         except Exception as exc:
             message = (
                 exc.message if isinstance(exc, RAGForgeError) else f"{type(exc).__name__}: {exc}"

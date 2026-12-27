@@ -5,6 +5,7 @@ Services only see pydantic domain models; SQLAlchemy rows never leak out.
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import Any
 
 from sqlalchemy import delete, func, select, update
@@ -136,14 +137,27 @@ class DocumentRepository:
         with self.db.session() as s:
             return s.get(DocumentRow, document_id) is not None
 
-    def fail_unfinished(self, reason: str) -> int:
-        """On startup: documents left pending/processing by a dead process never finish."""
+    def fail_orphaned(self, reason: str, *, older_than: timedelta) -> int:
+        """Fail documents stuck pending/processing with no live job behind them
+        (their worker died). Recent rows are skipped: upload adds the document
+        a moment before its job."""
         unfinished = [DocumentStatus.PENDING.value, DocumentStatus.PROCESSING.value]
+        active = [JobStatus.QUEUED.value, JobStatus.RUNNING.value]
+        live_job = (
+            select(JobRow.id)
+            .where(JobRow.document_id == DocumentRow.id, JobRow.status.in_(active))
+            .exists()
+        )
         with self.db.session.begin() as s:
             result = s.execute(
                 update(DocumentRow)
-                .where(DocumentRow.status.in_(unfinished))
+                .where(
+                    DocumentRow.status.in_(unfinished),
+                    DocumentRow.created_at < utcnow() - older_than,
+                    ~live_job,
+                )
                 .values(status=DocumentStatus.FAILED.value, error=reason)
+                .execution_options(synchronize_session=False)
             )
             return int(result.rowcount or 0)  # type: ignore[attr-defined]
 
@@ -175,12 +189,17 @@ class JobRepository:
         with self.db.session.begin() as s:
             s.execute(update(JobRow).where(JobRow.id == job_id).values(**fields))
 
-    def fail_unfinished(self, reason: str) -> int:
-        """On startup: jobs left 'running' by a crashed process can never finish."""
+    def fail_unfinished(self, reason: str, *, older_than: timedelta) -> int:
+        """Fail queued/running jobs with no progress for ``older_than``: their
+        process died. Not every unfinished job: during a zero-downtime deploy
+        the old instance is still working on its jobs when the new one starts."""
         with self.db.session.begin() as s:
             result = s.execute(
                 update(JobRow)
-                .where(JobRow.status.in_([JobStatus.QUEUED.value, JobStatus.RUNNING.value]))
+                .where(
+                    JobRow.status.in_([JobStatus.QUEUED.value, JobStatus.RUNNING.value]),
+                    JobRow.updated_at < utcnow() - older_than,
+                )
                 .values(status=JobStatus.FAILED.value, error=reason, updated_at=utcnow())
             )
             return int(result.rowcount or 0)  # type: ignore[attr-defined]
