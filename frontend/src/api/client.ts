@@ -72,6 +72,8 @@ const json = (body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
+export const UPLOAD_BATCH = 5;
+
 export const api = {
   health: () => request<Health>("/health"),
   components: () => request<Catalogue>("/components"),
@@ -84,10 +86,15 @@ export const api = {
   deleteCollection: (id: string) => request<void>(`/collections/${id}`, { method: "DELETE" }),
 
   documents: (collectionId: string) => request<DocumentRecord[]>(`/collections/${collectionId}/documents`),
-  uploadDocuments: (collectionId: string, files: File[]) => {
-    const form = new FormData();
-    files.forEach((f) => form.append("files", f));
-    return request<Job[]>(`/collections/${collectionId}/documents`, { method: "POST", body: form });
+  /** Uploads in batches of UPLOAD_BATCH files: the server holds a request's files in memory. */
+  uploadDocuments: async (collectionId: string, files: File[]) => {
+    const jobs: Job[] = [];
+    for (let i = 0; i < files.length; i += UPLOAD_BATCH) {
+      const form = new FormData();
+      files.slice(i, i + UPLOAD_BATCH).forEach((f) => form.append("files", f));
+      jobs.push(...(await request<Job[]>(`/collections/${collectionId}/documents`, { method: "POST", body: form })));
+    }
+    return jobs;
   },
   deleteDocument: (collectionId: string, documentId: string) =>
     request<void>(`/collections/${collectionId}/documents/${documentId}`, { method: "DELETE" }),

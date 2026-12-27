@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from collections import OrderedDict
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
@@ -41,23 +42,47 @@ class BM25Params(BaseModel):
 
 
 class _BM25Cache:
-    """Per-collection BM25 index, rebuilt only when the chunk count changes."""
+    """BM25 indexes shared by every retriever (bm25, hybrid), one per collection
+    and (k1, b). Writers call :func:`invalidate_bm25` after changing an index;
+    the chunk count is a second check for writes made by another process.
+    Least recently used entries are dropped past ``max_entries`` (memory guard)."""
 
-    def __init__(self) -> None:
+    def __init__(self, max_entries: int = 8) -> None:
         self._lock = threading.Lock()
-        self._entries: dict[tuple[str, float, float], tuple[int, BM25Index, list[Chunk]]] = {}
+        self.max_entries = max_entries
+        self._entries: OrderedDict[tuple[str, float, float], tuple[int, BM25Index, list[Chunk]]]
+        self._entries = OrderedDict()
 
     def get(self, ctx: RetrievalContext, k1: float, b: float) -> tuple[BM25Index, list[Chunk]]:
         key = (ctx.index, k1, b)
         count = ctx.store.count(ctx.index)
         with self._lock:
             entry = self._entries.get(key)
-            if entry is None or entry[0] != count:
-                chunks = list(ctx.store.iter_chunks(ctx.index))
-                index = BM25Index(k1=k1, b=b).fit([c.text for c in chunks])
-                entry = (count, index, chunks)
-                self._entries[key] = entry
-        return entry[1], entry[2]
+            if entry is not None and entry[0] == count:
+                self._entries.move_to_end(key)
+                return entry[1], entry[2]
+        # Build outside the lock so one big collection doesn't block the others
+        chunks = list(ctx.store.iter_chunks(ctx.index))
+        index = BM25Index(k1=k1, b=b).fit([c.text for c in chunks])
+        with self._lock:
+            self._entries[key] = (count, index, chunks)
+            self._entries.move_to_end(key)
+            while len(self._entries) > self.max_entries:
+                self._entries.popitem(last=False)
+        return index, chunks
+
+    def invalidate(self, index: str) -> None:
+        with self._lock:
+            for key in [k for k in self._entries if k[0] == index]:
+                del self._entries[key]
+
+
+_bm25_cache = _BM25Cache()
+
+
+def invalidate_bm25(index: str) -> None:
+    """Forget cached BM25 indexes of a collection after its chunks change."""
+    _bm25_cache.invalidate(index)
 
 
 @registry.register(
@@ -70,12 +95,8 @@ class BM25Retriever(Retriever):
     Params = BM25Params
     params: BM25Params
 
-    def __init__(self, *args, **kwargs) -> None:
-        super().__init__(*args, **kwargs)
-        self._cache = _BM25Cache()
-
     def retrieve(self, query: str, ctx: RetrievalContext, k: int) -> list[ScoredChunk]:
-        index, chunks = self._cache.get(ctx, self.params.k1, self.params.b)
+        index, chunks = _bm25_cache.get(ctx, self.params.k1, self.params.b)
         hits = index.search(query, k)
         return annotate([ScoredChunk(chunk=chunks[i], score=s) for i, s in hits], "bm25")
 

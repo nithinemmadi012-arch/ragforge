@@ -41,6 +41,11 @@ from app.services.jobs import JobRunner
 
 log = get_logger(__name__)
 
+
+class _Cancelled(Exception):
+    """Raised inside a run's worker when the run was deleted."""
+
+
 MAX_GENERATED_QUESTIONS = 25
 
 
@@ -62,6 +67,8 @@ class EvaluationService:
         self.settings = settings
         self.runner = runner
         self.progress_interval_s = progress_interval_s
+        #: Runs deleted while executing; their worker stops at the next case
+        self._cancelled: set[str] = set()
 
     # ------------------------------------------------------------------ datasets
     def create_dataset(self, dataset: EvalDataset) -> EvalDataset:
@@ -160,13 +167,26 @@ class EvaluationService:
         return self.runs.get(run_id)
 
     def delete_run(self, run_id: str) -> None:
+        self._cancelled.add(run_id)
         self.runs.delete(run_id)
 
     # ------------------------------------------------------------------ execution
     def _execute(self, run_id: str) -> None:
-        run = self.runs.get(run_id)
-        request = run.request
         try:
+            self._execute_run(run_id)
+        except _Cancelled:
+            log.info("Evaluation run %s was deleted; stopped", run_id)
+        finally:
+            self._cancelled.discard(run_id)
+
+    def _check_cancelled(self, run_id: str) -> None:
+        if run_id in self._cancelled:
+            raise _Cancelled
+
+    def _execute_run(self, run_id: str) -> None:
+        try:
+            run = self.runs.get(run_id)
+            request = run.request
             dataset = self.datasets.get(run.dataset_id)
             total = len(request.collection_ids) * len(request.configs) * len(dataset.cases)
             self.runs.update(run_id, status=JobStatus.RUNNING, message="Starting")
@@ -202,6 +222,7 @@ class EvaluationService:
 
                     matcher = EvidenceMatcher(request.match_threshold)
                     for case in dataset.cases:
+                        self._check_cancelled(run_id)
                         try:
                             answer = pipeline.run(case.question)
                             cell.cases.append(score_case(case, answer, request.k_values, matcher))
@@ -237,12 +258,17 @@ class EvaluationService:
                 + (f", {failed_cells} could not run" if failed_cells else ""),
             )
             log.info("Evaluation run %s finished (%d cells)", run_id, len(results))
+        except _Cancelled:
+            raise
         except Exception as exc:
             message = (
                 exc.message if isinstance(exc, RAGForgeError) else f"{type(exc).__name__}: {exc}"
             )
             log.exception("Evaluation run %s failed", run_id)
-            self.runs.update(run_id, status=JobStatus.FAILED, error=message)
+            try:
+                self.runs.update(run_id, status=JobStatus.FAILED, error=message)
+            except Exception:
+                log.warning("Could not mark evaluation run %s failed", run_id, exc_info=True)
 
     def _new_cell(
         self, collection_id: str, cfg: EvalConfig

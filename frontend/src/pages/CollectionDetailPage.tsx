@@ -9,7 +9,7 @@ import { watchJob } from "../api/sse";
 import type { DocumentRecord, Job } from "../api/types";
 import { KIND_LABELS } from "../components/ComponentPicker";
 import { TimingBar } from "../components/results";
-import { Badge, Button, Card, Empty, ErrorBox, ProgressBar, Spinner, formatBytes } from "../components/ui";
+import { Badge, Button, Card, Empty, ErrorBox, ProgressBar, Spinner, formatBytes, plural } from "../components/ui";
 import { PageHeader } from "./CollectionsPage";
 
 export function CollectionDetailPage() {
@@ -25,13 +25,17 @@ export function CollectionDetailPage() {
     qc.invalidateQueries({ queryKey: keys.collections });
   }, [qc, id]);
 
-  // Track each uploaded document's job live over SSE
+  // Track each uploaded document's job live over SSE; stop watching on leave
+  const watchers = useRef<Array<() => void>>([]);
+  useEffect(() => () => watchers.current.forEach((stop) => stop()), []);
   const track = useCallback((job: Job) => {
     setJobs((j) => ({ ...j, [job.document_id ?? job.id]: job }));
-    watchJob(job.id, (update) => {
-      setJobs((j) => ({ ...j, [update.document_id ?? update.id]: update }));
-      if (update.status === "succeeded" || update.status === "failed") refresh();
-    });
+    watchers.current.push(
+      watchJob(job.id, (update) => {
+        setJobs((j) => ({ ...j, [update.document_id ?? update.id]: update }));
+        if (update.status === "succeeded" || update.status === "failed") refresh();
+      }),
+    );
   }, [refresh]);
 
   if (error) return <ErrorBox error={error} />;
@@ -73,7 +77,7 @@ export function CollectionDetailPage() {
             ))}
             <div className="flex gap-2 border-t border-slate-100 pt-3">
               <Badge tone="indigo">{collection.dimension}-d vectors</Badge>
-              <Badge>{collection.chunk_count} chunks</Badge>
+              <Badge>{plural(collection.chunk_count, "chunk")}</Badge>
             </div>
           </dl>
         </Card>
@@ -130,16 +134,18 @@ function DocumentRow({ doc, job, collectionId, onDeleted }: {
   doc: DocumentRecord; job?: Job; collectionId: string; onDeleted: () => void;
 }) {
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<unknown>(null);
   const active = job && (job.status === "queued" || job.status === "running");
   const failed = doc.status === "failed" || job?.status === "failed";
 
-  // Re-poll if the page was opened while a document was still processing
+  // Re-poll while the row is unsettled but no live job covers it: the page was
+  // opened mid-ingestion, or the job finished before the row turned ready
   const qc = useQueryClient();
   useEffect(() => {
-    if (job || (doc.status !== "pending" && doc.status !== "processing")) return;
+    if (active || (doc.status !== "pending" && doc.status !== "processing")) return;
     const t = setInterval(() => qc.invalidateQueries({ queryKey: keys.documents(collectionId) }), 2000);
     return () => clearInterval(t);
-  }, [doc.status, job, qc, collectionId]);
+  }, [doc.status, active, qc, collectionId]);
 
   return (
     <li className="py-3">
@@ -149,7 +155,7 @@ function DocumentRow({ doc, job, collectionId, onDeleted }: {
           <p className="truncate text-sm font-medium text-slate-800">{doc.filename}</p>
           <p className="text-xs text-slate-500">
             {formatBytes(doc.size_bytes)}
-            {doc.status === "ready" && ` · ${doc.page_count} pages · ${doc.chunk_count} chunks`}
+            {doc.status === "ready" && ` · ${plural(doc.page_count, "page")} · ${plural(doc.chunk_count, "chunk")}`}
             {active && ` · ${job.stage ?? "queued"}: ${job.message}`}
           </p>
         </div>
@@ -157,7 +163,18 @@ function DocumentRow({ doc, job, collectionId, onDeleted }: {
           className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-40"
           disabled={deleting || Boolean(active)}
           title="Remove document"
-          onClick={async () => { setDeleting(true); await api.deleteDocument(collectionId, doc.id).catch(() => {}); onDeleted(); }}
+          onClick={async () => {
+            setDeleting(true);
+            setDeleteError(null);
+            try {
+              await api.deleteDocument(collectionId, doc.id);
+            } catch (e) {
+              setDeleteError(e);
+            } finally {
+              setDeleting(false);
+              onDeleted();
+            }
+          }}
         >
           <Trash2 className="h-4 w-4" />
         </button>
@@ -167,6 +184,7 @@ function DocumentRow({ doc, job, collectionId, onDeleted }: {
         <div className="mt-2 pl-8"><TimingBar timings={job.timings_ms} /></div>
       )}
       {failed && <p className="mt-1 pl-8 text-xs text-red-600">{doc.error ?? job?.error}</p>}
+      {Boolean(deleteError) && <div className="mt-2 pl-8"><ErrorBox error={deleteError} /></div>}
     </li>
   );
 }

@@ -42,6 +42,8 @@ class Container:
     eval_runs: EvalRunRepository
     storage: UploadStorage
     runner: JobRunner
+    #: Evaluations get their own worker so a long run never blocks uploads
+    eval_runner: JobRunner
     collections: CollectionService
     ingestion: IngestionService
     query: QueryService
@@ -68,10 +70,15 @@ class Container:
             settings.upload_dir, settings.max_upload_bytes, archive=build_archive(settings)
         )
         runner = JobRunner(settings.ingest_workers)
+        eval_runner = JobRunner(1)
 
-        stale = jobs_repo.fail_unfinished("Interrupted: the server restarted while this job ran")
-        if stale:
-            log.warning("Marked %d interrupted job(s) as failed", stale)
+        interrupted = "Interrupted: the server restarted while this job ran"
+        stale = jobs_repo.fail_unfinished(interrupted)
+        stale_docs = documents_repo.fail_unfinished(interrupted)
+        if stale or stale_docs:
+            log.warning(
+                "Marked %d interrupted job(s) and %d document(s) as failed", stale, stale_docs
+            )
         stale_runs = eval_runs.fail_unfinished(
             "Interrupted: the server restarted while this evaluation ran"
         )
@@ -90,6 +97,7 @@ class Container:
             eval_runs=eval_runs,
             storage=storage,
             runner=runner,
+            eval_runner=eval_runner,
             collections=CollectionService(collections_repo, reg, storage, settings),
             ingestion=IngestionService(
                 collections_repo, documents_repo, jobs_repo, storage, runner, reg, settings
@@ -97,11 +105,12 @@ class Container:
             query=QueryService(collections_repo, query_logs, reg, settings),
             parsing=ParsingService(reg, storage, settings),
             evaluation=EvaluationService(
-                eval_datasets, eval_runs, collections_repo, reg, settings, runner
+                eval_datasets, eval_runs, collections_repo, reg, settings, eval_runner
             ),
             idp=IdpService(reg, storage, settings),
         )
 
     def close(self) -> None:
         self.runner.shutdown(wait=False)
+        self.eval_runner.shutdown(wait=False)
         self.db.dispose()

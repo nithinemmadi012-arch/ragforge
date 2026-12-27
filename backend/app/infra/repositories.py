@@ -132,6 +132,21 @@ class DocumentRepository:
         with self.db.session.begin() as s:
             s.execute(delete(DocumentRow).where(DocumentRow.id == document_id))
 
+    def exists(self, document_id: str) -> bool:
+        with self.db.session() as s:
+            return s.get(DocumentRow, document_id) is not None
+
+    def fail_unfinished(self, reason: str) -> int:
+        """On startup: documents left pending/processing by a dead process never finish."""
+        unfinished = [DocumentStatus.PENDING.value, DocumentStatus.PROCESSING.value]
+        with self.db.session.begin() as s:
+            result = s.execute(
+                update(DocumentRow)
+                .where(DocumentRow.status.in_(unfinished))
+                .values(status=DocumentStatus.FAILED.value, error=reason)
+            )
+            return int(result.rowcount or 0)  # type: ignore[attr-defined]
+
 
 class JobRepository:
     def __init__(self, db: Database) -> None:

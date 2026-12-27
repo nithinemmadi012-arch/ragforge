@@ -4,7 +4,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useCatalogue, useCollections, useCreateCollection, useDeleteCollection } from "../api/hooks";
 import type { CollectionConfig, ComponentKind } from "../api/types";
 import { ComponentPicker, defaultChoice, KIND_LABELS } from "../components/ComponentPicker";
-import { Badge, Button, Card, Empty, ErrorBox, Spinner } from "../components/ui";
+import { Badge, Button, Card, Empty, ErrorBox, Spinner, plural } from "../components/ui";
 
 const INGESTION_KINDS = ["parser", "chunker", "embedder", "vector_store"] as const;
 
@@ -54,14 +54,16 @@ function CollectionCard(props: {
       <div className="flex items-start justify-between gap-2">
         <Link to={`/collections/${props.id}`} className="font-semibold text-slate-800 hover:text-indigo-600">{props.name}</Link>
         <button
-          className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
+          className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-40"
           title="Delete collection"
+          disabled={del.isPending}
           onClick={() => confirm(`Delete "${props.name}" and all its documents?`) && del.mutate(props.id)}
         >
           <Trash2 className="h-4 w-4" />
         </button>
       </div>
       {props.description && <p className="mt-1 text-sm text-slate-500">{props.description}</p>}
+      {del.error && <div className="mt-2"><ErrorBox error={del.error} /></div>}
       <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
         {INGESTION_KINDS.map((k) => (
           <div key={k} className="contents">
@@ -71,8 +73,8 @@ function CollectionCard(props: {
         ))}
       </dl>
       <div className="mt-4 flex items-center gap-2 border-t border-slate-100 pt-3">
-        <Badge>{props.documents} docs</Badge>
-        <Badge>{props.chunks} chunks</Badge>
+        <Badge>{plural(props.documents, "doc")}</Badge>
+        <Badge>{plural(props.chunks, "chunk")}</Badge>
         <Badge tone="indigo">{props.dimension}d</Badge>
         <Link to={`/playground?collection=${props.id}`} className="ml-auto flex items-center gap-1 text-sm font-medium text-indigo-600 hover:text-indigo-500">
           Ask <ArrowRight className="h-4 w-4" />

@@ -81,6 +81,8 @@ class ComponentSpec:
         if cloud and LOCAL_SERVER_TAG in self.tags:
             return "Needs a local Ollama server: run RAGForge locally or with Docker"
         if mods := self.missing_modules():
+            if cloud and self.secrets:  # an API client whose package the demo doesn't ship
+                return "Not installed on the hosted demo: run RAGForge locally with an API key"
             if cloud:
                 return "Runs locally or with Docker (not installed on the hosted demo)"
             return f"Missing python package(s): {', '.join(mods)}"

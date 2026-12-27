@@ -1,0 +1,134 @@
+"""Failure paths and state consistency: what a happy-path suite never exercises."""
+
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.core.container import Container
+from app.domain.models import DocumentStatus, JobStatus
+from app.infra.repositories import DocumentRepository
+from tests.api.conftest import wait_for_job
+
+TEXT_CONFIG = {
+    "parser": {"name": "auto"},
+    "chunker": {"name": "recursive"},
+    "embedder": {"name": "hashing"},
+    "vector_store": {"name": "in-memory"},
+}
+
+
+def _container(client: TestClient) -> Container:
+    return client.app.state.container  # type: ignore[attr-defined,no-any-return]
+
+
+def _collection(client: TestClient) -> str:
+    resp = client.post("/api/v1/collections", json={"name": "robust", "config": TEXT_CONFIG})
+    assert resp.status_code == 201, resp.text
+    return str(resp.json()["id"])
+
+
+def _upload(client: TestClient, cid: str, name: str, text: str) -> dict:
+    resp = client.post(
+        f"/api/v1/collections/{cid}/documents",
+        files=[("files", (name, text.encode(), "text/plain"))],
+    )
+    assert resp.status_code == 202, resp.text
+    return wait_for_job(client, resp.json()[0]["id"])
+
+
+def _bm25_texts(client: TestClient, cid: str, question: str) -> str:
+    resp = client.post(
+        f"/api/v1/collections/{cid}/query",
+        json={
+            "question": question,
+            "retriever": {"name": "bm25"},
+            "llm": None,
+            "top_k": 5,
+            "top_n": 5,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    return " ".join(c["chunk"]["text"] for c in resp.json()["contexts"])
+
+
+def test_bm25_sees_a_replacement_document_with_the_same_chunk_count(client: TestClient) -> None:
+    """The BM25 cache used to rebuild only when the chunk count changed."""
+    cid = _collection(client)
+    assert _upload(client, cid, "v1.txt", "The zebra code is ALPHA-1.")["status"] == "succeeded"
+    assert "zebra" in _bm25_texts(client, cid, "zebra code")
+    for hybrid_first in (False, True):  # hybrid shares the same cache
+        doc = client.get(f"/api/v1/collections/{cid}/documents").json()[0]
+        assert client.delete(f"/api/v1/collections/{cid}/documents/{doc['id']}").status_code == 204
+        word = "yak" if not hybrid_first else "otter"
+        assert _upload(client, cid, f"{word}.txt", f"The {word} code is BRAVO-2.")["status"] == (
+            "succeeded"
+        )
+        texts = _bm25_texts(client, cid, f"{word} zebra code")
+        assert word in texts and "zebra" not in texts
+
+
+def test_job_succeeds_only_once_the_document_is_ready(client: TestClient) -> None:
+    cid = _collection(client)
+    job = _upload(client, cid, "a.txt", "Some text worth indexing.")
+    assert job["status"] == "succeeded"
+    doc = client.get(f"/api/v1/collections/{cid}/documents").json()[0]
+    assert doc["status"] == "ready" and doc["chunk_count"] >= 1  # no window where it lags
+
+
+def test_document_deleted_during_ingestion_leaves_no_vectors(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cid = _collection(client)
+    monkeypatch.setattr(DocumentRepository, "exists", lambda self, doc_id: False)
+    job = _upload(client, cid, "gone.txt", "This document is deleted mid-ingestion.")
+    assert job["status"] == JobStatus.FAILED and "deleted" in job["error"]
+    c = _container(client)
+    collection = c.collections_repo.get(cid)
+    store = c.registry.vector_store("in-memory", settings=c.settings)
+    assert store.count(collection.index_name) == 0
+
+
+def test_a_failing_index_step_marks_the_document_failed_and_cleans_up(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.components.vectorstores.in_memory import InMemoryVectorStore
+
+    cid = _collection(client)
+    calls: list[str] = []
+    real_delete = InMemoryVectorStore.delete_document
+
+    def broken_upsert(self, index, chunks, vectors):  # type: ignore[no-untyped-def]
+        raise RuntimeError("connection reset")
+
+    def spy_delete(self, index, document_id):  # type: ignore[no-untyped-def]
+        calls.append(document_id)
+        return real_delete(self, index, document_id)
+
+    monkeypatch.setattr(InMemoryVectorStore, "upsert", broken_upsert)
+    monkeypatch.setattr(InMemoryVectorStore, "delete_document", spy_delete)
+    job = _upload(client, cid, "a.txt", "Text that never reaches the index.")
+    assert job["status"] == "failed" and "connection reset" in job["error"]
+    doc = client.get(f"/api/v1/collections/{cid}/documents").json()[0]
+    assert doc["status"] == "failed" and "connection reset" in doc["error"]
+    # the index step clears old vectors first; cleanup after the failure is the last call
+    assert calls and calls[-1] == doc["id"] and len(calls) >= 2
+
+
+def test_unfinished_documents_are_failed_on_restart(client: TestClient) -> None:
+    c = _container(client)
+    cid = _collection(client)
+    _upload(client, cid, "a.txt", "Ready document.")
+    doc_id = client.get(f"/api/v1/collections/{cid}/documents").json()[0]["id"]
+    c.documents_repo.update(doc_id, status=DocumentStatus.PROCESSING)
+    assert c.documents_repo.fail_unfinished("Interrupted") == 1
+    doc = c.documents_repo.get(doc_id)
+    assert doc.status == DocumentStatus.FAILED and doc.error == "Interrupted"
+
+
+def test_upload_rejects_too_many_files_at_once(client: TestClient) -> None:
+    cid = _collection(client)
+    limit = _container(client).settings.max_upload_files
+    files = [("files", (f"f{i}.txt", b"hello there", "text/plain")) for i in range(limit + 1)]
+    resp = client.post(f"/api/v1/collections/{cid}/documents", files=files)
+    assert resp.status_code == 422 and "limit" in resp.json()["message"]

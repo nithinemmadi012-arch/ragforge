@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import functools
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 from app.components.registry import ComponentRegistry
+from app.components.retrievers.retrievers import invalidate_bm25
 from app.core.config import Settings
 from app.core.exceptions import RAGForgeError
 from app.core.logging import get_logger
-from app.domain.models import DocumentRecord, DocumentStatus, Job, JobStatus, new_id
+from app.domain.models import Collection, DocumentRecord, DocumentStatus, Job, JobStatus, new_id
 from app.infra.repositories import CollectionRepository, DocumentRepository, JobRepository
 from app.infra.storage import UploadStorage
 from app.pipeline.builder import PipelineBuilder
@@ -85,12 +87,15 @@ class IngestionService:
         return jobs
 
     def _run(self, job: Job, doc: DocumentRecord) -> None:
-        collection = self.collections.get(job.collection_id)
-        self.documents.update(doc.id, status=DocumentStatus.PROCESSING)
-        bus = EventBus()
-        bus.subscribe(JobProgressObserver(self.jobs, job.id))
-        bus.subscribe(logging_observer(f"[ingest {doc.filename}]"))
+        """Ingest one document. Whatever fails (DB, pipeline, API), the document
+        and its job end up FAILED and no partial vectors are left behind."""
+        collection: Collection | None = None
         try:
+            collection = self.collections.get(job.collection_id)
+            self.documents.update(doc.id, status=DocumentStatus.PROCESSING)
+            bus = EventBus()
+            bus.subscribe(JobProgressObserver(self.jobs, job.id, mark_succeeded=False))
+            bus.subscribe(logging_observer(f"[ingest {doc.filename}]"))
             pipeline = (
                 PipelineBuilder(self.registry, self.settings)
                 .for_collection(collection)
@@ -105,24 +110,55 @@ class IngestionService:
                     index=collection.index_name,
                 )
             )
+            assert ctx.parsed is not None
+            if not self.documents.exists(doc.id):
+                # Deleted while it was being ingested: drop what the pipeline just indexed
+                self._drop_vectors(collection, doc.id)
+                self.jobs.update(
+                    job.id,
+                    status=JobStatus.FAILED,
+                    error="The document was deleted during ingestion",
+                )
+                return
+            self.documents.update(
+                doc.id,
+                status=DocumentStatus.READY,
+                page_count=ctx.parsed.page_count,
+                chunk_count=len(ctx.chunks),
+            )
+            self.collections.refresh_counts(collection.id)
+            self.jobs.update(job.id, status=JobStatus.SUCCEEDED, message="Completed")
         except Exception as exc:
             message = (
                 exc.message if isinstance(exc, RAGForgeError) else f"{type(exc).__name__}: {exc}"
             )
             if not isinstance(exc, RAGForgeError):
                 log.exception("Unexpected ingestion failure for %s", doc.filename)
-            self.documents.update(doc.id, status=DocumentStatus.FAILED, error=message)
-            # The pipeline normally reports failure itself; this covers build errors
-            self.jobs.update(job.id, status=JobStatus.FAILED, error=message)
-            return
-        assert ctx.parsed is not None
-        self.documents.update(
-            doc.id,
-            status=DocumentStatus.READY,
-            page_count=ctx.parsed.page_count,
-            chunk_count=len(ctx.chunks),
+            if collection is not None:
+                self._drop_vectors(collection, doc.id)  # a batch may have been written
+            self._quietly(
+                self.documents.update, doc.id, status=DocumentStatus.FAILED, error=message
+            )
+            self._quietly(self.jobs.update, job.id, status=JobStatus.FAILED, error=message)
+        finally:
+            if collection is not None:
+                invalidate_bm25(collection.index_name)
+
+    def _drop_vectors(self, collection: Collection, document_id: str) -> None:
+        vs = collection.config.vector_store
+        self._quietly(
+            lambda: self.registry.vector_store(
+                vs.name, vs.params, settings=self.settings
+            ).delete_document(collection.index_name, document_id)
         )
-        self.collections.refresh_counts(collection.id)
+
+    @staticmethod
+    def _quietly(fn: Callable[..., object], *args: object, **kwargs: object) -> None:
+        """Best-effort cleanup: log, never raise (the original error matters more)."""
+        try:
+            fn(*args, **kwargs)
+        except Exception:
+            log.warning("Cleanup step failed", exc_info=True)
 
     def delete_document(self, collection_id: str, document_id: str) -> None:
         collection = self.collections.get(collection_id)
@@ -130,6 +166,7 @@ class IngestionService:
         vs = collection.config.vector_store
         store = self.registry.vector_store(vs.name, vs.params, settings=self.settings)
         store.delete_document(collection.index_name, document_id)
+        invalidate_bm25(collection.index_name)
         self.storage.delete_file(Path(doc.stored_path), folder=collection_id)
         self.documents.delete(document_id)
         self.collections.refresh_counts(collection_id)

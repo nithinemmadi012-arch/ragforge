@@ -38,6 +38,14 @@ export function useQueryStream() {
       },
       controller.signal,
     );
+    // The body ended without a "done" or "error" event (proxy cut, server restart)
+    if (!controller.signal.aborted) {
+      setState((s) =>
+        s.phase === "retrieving" || s.phase === "generating"
+          ? { ...s, phase: "error", error: "The connection closed before the answer finished. Try again." }
+          : s,
+      );
+    }
   }, []);
 
   const stop = useCallback(() => {

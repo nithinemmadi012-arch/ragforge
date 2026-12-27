@@ -9,7 +9,7 @@ from __future__ import annotations
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -49,7 +49,11 @@ class Settings(BaseSettings):
     deploy_profile: DeployProfile = DeployProfile.FULL
     data_dir: Path = Path("./data")
     max_upload_mb: int = 25
+    #: Files per upload request; each is held in memory until it is stored
+    max_upload_files: Annotated[int, Field(ge=1, le=200)] = 20
     ingest_workers: int = 2
+    #: Document vectors kept per embedder (query vectors: a tenth). ~4 KB each at 1024d
+    embedding_cache_size: Annotated[int, Field(ge=1)] = 50_000
     # SQLAlchemy URL. Empty = SQLite file in data_dir. Postgres example:
     # postgresql+psycopg://ragforge:ragforge@localhost:5432/ragforge
     # (a plain postgresql:// URL, e.g. from Supabase, is accepted too)

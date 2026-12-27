@@ -11,7 +11,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     RAGFORGE_DATA_DIR=/data \
     RAGFORGE_LOG_TO_FILE=false \
     RAGFORGE_LOG_CONSOLE_COLOR=false \
-    RAGFORGE_INGEST_WORKERS=1
+    RAGFORGE_INGEST_WORKERS=1 \
+    RAGFORGE_MAX_UPLOAD_FILES=5 \
+    RAGFORGE_EMBEDDING_CACHE_SIZE=5000
 
 # Tesseract = OCR for scanned pages and images without a deep-learning stack
 RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr curl \

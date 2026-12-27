@@ -1,4 +1,4 @@
-import { API_BASE, ApiError } from "./client";
+import { API_BASE, ApiError, api } from "./client";
 import type { Answer, Job, QueryOptions, ScoredChunk } from "./types";
 
 export interface SSEMessage {
@@ -31,6 +31,7 @@ export async function* readSSE(response: Response, signal?: AbortSignal): AsyncG
           if (line.startsWith("event:")) event = line.slice(6).trim();
           else if (line.startsWith("data:")) data.push(line.slice(5).trimStart());
         }
+        if (signal?.aborted) return; // a newer question replaced this one
         if (data.length) yield { event, data: data.join("\n") };
       }
     }
@@ -99,14 +100,44 @@ export async function streamQuery(
   }
 }
 
-/** Subscribe to a job's progress (GET SSE, so the native EventSource works). */
-export function watchJob(jobId: string, onUpdate: (job: Job) => void): () => void {
+const isFinal = (job: Job) => job.status === "succeeded" || job.status === "failed";
+
+/**
+ * Subscribe to a job's progress (GET SSE, so the native EventSource works).
+ * If the stream drops (network blip, server restart) it falls back to polling
+ * until the job finishes, so a row never freezes mid-progress.
+ */
+export function watchJob(jobId: string, onUpdate: (job: Job) => void, pollMs = 2000): () => void {
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const source = new EventSource(`${API_BASE}/jobs/${jobId}/events`);
+
+  const stop = () => {
+    stopped = true;
+    source.close();
+    if (timer) clearTimeout(timer);
+  };
+  const poll = async () => {
+    if (stopped) return;
+    try {
+      const job = await api.job(jobId);
+      if (stopped) return;
+      onUpdate(job);
+      if (isFinal(job)) return stop();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) return stop(); // job deleted
+    }
+    timer = setTimeout(poll, pollMs);
+  };
+
   source.addEventListener("job", (e) => {
     const job = JSON.parse((e as MessageEvent).data) as Job;
     onUpdate(job);
-    if (job.status === "succeeded" || job.status === "failed") source.close();
+    if (isFinal(job)) stop();
   });
-  source.onerror = () => source.close();
-  return () => source.close();
+  source.onerror = () => {
+    source.close();
+    if (!stopped) timer = setTimeout(poll, pollMs);
+  };
+  return stop;
 }

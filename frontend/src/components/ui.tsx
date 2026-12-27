@@ -121,3 +121,8 @@ export const formatMs = (ms: number | undefined) =>
 
 export const formatBytes = (n: number) =>
   n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : n >= 1e3 ? `${(n / 1e3).toFixed(0)} KB` : `${n} B`;
+
+/** "1 chunk", "3 chunks" */
+export function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}

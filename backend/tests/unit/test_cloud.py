@@ -320,3 +320,16 @@ def test_rrf_ensemble_auto_uses_rerankers_the_host_can_run(
     bare = _with(settings, jina_api_key=None, cohere_api_key=None)
     with pytest.raises(ComponentUnavailableError, match="no reranker"):
         registry.reranker("rrf-ensemble", settings=bare, cache=False)._children()  # type: ignore[attr-defined]
+
+
+def test_cloud_hides_the_in_memory_store_and_explains_api_packages(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cloud = _with(settings, deploy_profile=DeployProfile.CLOUD)
+    in_memory = registry.spec("vector_store", "in-memory")
+    assert in_memory.unavailable_reason(settings) is None
+    assert "pgvector" in (in_memory.unavailable_reason(cloud) or "")
+
+    llamaparse = registry.spec("parser", "llamaparse")
+    monkeypatch.setattr(type(llamaparse), "missing_modules", lambda self: list(self.requires))
+    assert "API key" in (llamaparse.unavailable_reason(cloud) or "")

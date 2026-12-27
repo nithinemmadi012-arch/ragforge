@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.algorithms.topk import top_k_indices
 from app.components.base import VectorStore
 from app.components.registry import registry
+from app.core.config import DeployProfile, Settings
 from app.core.exceptions import InvalidInputError, NotFoundError
 from app.core.logging import get_logger
 from app.domain.models import Chunk, ScoredChunk
@@ -47,12 +48,19 @@ class InMemoryParams(BaseModel):
     persist: bool = Field(True, description="Save indexes under data_dir/vectors")
 
 
+def _not_on_ephemeral_host(settings: Settings) -> str | None:
+    if settings.deploy_profile == DeployProfile.CLOUD:
+        return "Not on the hosted demo: the free server's disk is wiped on restart. Use pgvector"
+    return None
+
+
 @registry.register(
     "in-memory",
     label="In-memory (numpy)",
     description="Exact cosine search in numpy, persisted to disk. Zero setup.",
     demo_safe=True,
     tags=("local", "exact"),
+    check=_not_on_ephemeral_host,
 )
 class InMemoryVectorStore(VectorStore):
     Params = InMemoryParams

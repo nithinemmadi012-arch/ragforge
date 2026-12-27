@@ -136,6 +136,10 @@ async def upload_documents(
     follow it with ``GET /jobs/{id}`` or the ``/jobs/{id}/events`` SSE stream."""
     if not files:
         raise InvalidInputError("No files were uploaded")
+    if len(files) > c.settings.max_upload_files:
+        raise InvalidInputError(
+            f"{len(files)} files in one upload; the limit is {c.settings.max_upload_files}"
+        )
     limit = c.settings.max_upload_bytes
     uploads = []
     for f in files:

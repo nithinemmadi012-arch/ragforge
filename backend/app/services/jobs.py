@@ -40,10 +40,19 @@ class JobProgressObserver:
     """Writes pipeline events to the jobs table, throttled so a fast stream of
     progress events does not hammer the database."""
 
-    def __init__(self, jobs: JobRepository, job_id: str, min_interval_s: float = 0.3) -> None:
+    def __init__(
+        self,
+        jobs: JobRepository,
+        job_id: str,
+        min_interval_s: float = 0.3,
+        *,
+        mark_succeeded: bool = True,
+    ) -> None:
         self.jobs = jobs
         self.job_id = job_id
         self.min_interval_s = min_interval_s
+        #: False when the caller still has work after the pipeline (it then sets SUCCEEDED)
+        self.mark_succeeded = mark_succeeded
         self._last_write = 0.0
 
     def __call__(self, event: PipelineEvent) -> None:
@@ -60,11 +69,12 @@ class JobProgressObserver:
             fields["status"] = JobStatus.RUNNING
         elif event.type == EventType.PIPELINE_COMPLETED:
             fields.update(
-                status=JobStatus.SUCCEEDED,
                 stage="done",
-                message="Completed",
+                message="Completed" if self.mark_succeeded else "Finishing",
                 timings_ms=event.data.get("timings_ms", {}),
             )
+            if self.mark_succeeded:
+                fields["status"] = JobStatus.SUCCEEDED
         elif event.type == EventType.PIPELINE_FAILED:
             fields.update(status=JobStatus.FAILED, error=event.message)
             fields.pop("progress")

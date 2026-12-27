@@ -20,11 +20,13 @@ from app.components.base import Embedder
 
 
 class CachedEmbedder(Embedder):
-    def __init__(self, inner: Embedder, capacity: int = 50_000) -> None:
+    def __init__(self, inner: Embedder, capacity: int | None = None) -> None:
+        if capacity is None:
+            capacity = inner.settings.embedding_cache_size
         super().__init__(inner.params, settings=inner.settings, name=inner.name)
         self.inner = inner
         self._docs: LRUCache[str, np.ndarray] = LRUCache(capacity)
-        self._queries: LRUCache[str, np.ndarray] = LRUCache(max(capacity // 10, 100))
+        self._queries: LRUCache[str, np.ndarray] = LRUCache(max(capacity // 10, 1))
 
     @staticmethod
     def _key(text: str) -> str:
@@ -41,8 +43,10 @@ class CachedEmbedder(Embedder):
         if missing:
             fresh = self.inner.embed_documents([texts[i] for i in missing])
             for row, i in enumerate(missing):
-                out[i] = fresh[row]
-                self._docs.put(keys[i], fresh[row])
+                # copy: a view would keep the whole batch array alive in the cache
+                vector = np.array(fresh[row], dtype=np.float32, copy=True)
+                out[i] = vector
+                self._docs.put(keys[i], vector)
         if not out:
             return np.zeros((0, self.dimension), dtype=np.float32)
         return np.stack(out).astype(np.float32)  # type: ignore[arg-type]

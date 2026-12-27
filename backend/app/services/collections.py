@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from app.components.base import ComponentKind
 from app.components.registry import ComponentRegistry
+from app.components.retrievers.retrievers import invalidate_bm25
 from app.core.config import Settings
 from app.core.exceptions import InvalidInputError
 from app.core.logging import get_logger
@@ -83,6 +84,7 @@ class CollectionService:
                 collection_id,
                 exc_info=True,
             )
+        invalidate_bm25(collection.index_name)
         self.storage.delete_folder(collection_id, archived=True)
         self.repo.delete(collection_id)
         log.info("Deleted collection %r (%s)", collection.name, collection_id)
