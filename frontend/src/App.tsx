@@ -1,5 +1,7 @@
 import clsx from "clsx";
-import { Database, FlaskConical, Gauge, GitCompare, Github, MessageSquare, ScanText } from "lucide-react";
+import { Database, FlaskConical, Gauge, GitCompare, Github, Loader2, MessageSquare, ScanText } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { NavLink, Route, Routes } from "react-router-dom";
 import { useHealth } from "./api/hooks";
 import { CollectionDetailPage } from "./pages/CollectionDetailPage";
@@ -61,6 +63,7 @@ export default function App() {
           ))}
         </header>
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 md:px-8">
+          <WakeBanner />
           <Routes>
             <Route path="/" element={<CollectionsPage />} />
             <Route path="/collections/:id" element={<CollectionDetailPage />} />
@@ -94,6 +97,34 @@ function HealthBadge() {
       <a href="https://github.com/nithinemmadi012-arch/ragforge" target="_blank" rel="noreferrer" className="flex items-center gap-1 text-slate-400 hover:text-slate-700">
         <Github className="h-3.5 w-3.5" /> Source on GitHub
       </a>
+    </div>
+  );
+}
+
+/** The free API host sleeps when idle; the first request wakes it in about a minute. */
+function WakeBanner() {
+  const { data, isError } = useHealth();
+  const [slow, setSlow] = useState(false);
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    if (data) {
+      // Requests made while the server slept may have failed: fetch them again
+      if (slow) void queryClient.invalidateQueries();
+      return;
+    }
+    const timer = setTimeout(() => setSlow(true), 3000);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
+  if (data || !slow) return null;
+  return (
+    <div className="mb-6 flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+      <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin" />
+      <p>
+        {isError ? "Still waking up the API server..." : "Waking up the API server..."} The free host
+        sleeps after 15 idle minutes and takes up to a minute to start. This page connects by itself
+        when it is ready.
+      </p>
     </div>
   );
 }

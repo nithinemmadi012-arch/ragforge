@@ -11,8 +11,10 @@ const INGESTION_KINDS = ["parser", "chunker", "embedder", "vector_store"] as con
 const PREFERRED: Record<(typeof INGESTION_KINDS)[number], string[]> = {
   parser: ["auto", "pymupdf"],
   chunker: ["recursive"],
-  embedder: ["bge-small-en-v1.5", "all-MiniLM-L6-v2", "hashing"],
-  vector_store: ["in-memory", "qdrant"],
+  // Local model first; the hosted demo has no local models and uses the APIs
+  embedder: ["bge-small-en-v1.5", "jina-embed", "cohere-embed", "all-MiniLM-L6-v2", "hashing"],
+  // pgvector is offered only when Postgres is configured (the hosted demo)
+  vector_store: ["pgvector", "in-memory", "qdrant"],
 };
 
 export function CollectionsPage() {

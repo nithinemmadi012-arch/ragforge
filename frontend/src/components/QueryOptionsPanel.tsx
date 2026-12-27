@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useCatalogue } from "../api/hooks";
 import type { QueryOptions } from "../api/types";
-import { ComponentPicker, defaultChoice } from "./ComponentPicker";
+import { ComponentPicker, defaultChoice, LLM_PREFERENCE } from "./ComponentPicker";
 
 export const DEFAULT_OPTIONS: QueryOptions = {
   retriever: { name: "hybrid", params: {} },
@@ -32,11 +32,11 @@ export function QueryOptionsPanel({ value, onChange, disabled, compact }: {
       changed = true;
     }
     if (!ok("reranker", value.reranker.name)) {
-      next.reranker = defaultChoice(["cross-encoder-minilm", "flashrank", "none"], catalogue.reranker);
+      next.reranker = defaultChoice(["cross-encoder-minilm", "cohere-rerank", "jina-rerank", "flashrank", "none"], catalogue.reranker);
       changed = true;
     }
     if (value.llm && !ok("llm", value.llm.name)) {
-      next.llm = defaultChoice(["ollama", "groq", "openai"], catalogue.llm);
+      next.llm = defaultChoice(LLM_PREFERENCE, catalogue.llm);
       changed = true;
     }
     if (changed) onChange(next);

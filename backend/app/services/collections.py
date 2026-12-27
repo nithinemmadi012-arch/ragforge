@@ -83,6 +83,6 @@ class CollectionService:
                 collection_id,
                 exc_info=True,
             )
-        self.storage.delete_folder(collection_id)
+        self.storage.delete_folder(collection_id, archived=True)
         self.repo.delete(collection_id)
         log.info("Deleted collection %r (%s)", collection.name, collection_id)

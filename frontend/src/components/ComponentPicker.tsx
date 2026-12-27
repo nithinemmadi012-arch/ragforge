@@ -1,7 +1,7 @@
 import clsx from "clsx";
 import { ChevronDown, Cpu, KeyRound, SlidersHorizontal } from "lucide-react";
-import { useState } from "react";
-import { useComponents, useOllamaModels } from "../api/hooks";
+import { useEffect, useState } from "react";
+import { useCatalogue, useComponents, useOllamaModels } from "../api/hooks";
 import type { ComponentChoice, ComponentKind } from "../api/types";
 import { ParamsForm } from "./ParamsForm";
 import { Badge } from "./ui";
@@ -123,4 +123,24 @@ export function defaultChoice(names: string[], available: { name: string; availa
   const ok = new Set(available.filter((c) => c.available).map((c) => c.name));
   const name = names.find((n) => ok.has(n)) ?? available.find((c) => c.available)?.name ?? names[0] ?? "";
   return { name, params: {} };
+}
+
+/** Local first; on the hosted demo (no Ollama) this falls through to Groq. */
+export const LLM_PREFERENCE = ["ollama", "groq", "openai"];
+
+/**
+ * An LLM choice that stays usable: once the catalogue loads, an unavailable
+ * default (Ollama on the hosted demo) is swapped for the first available LLM.
+ */
+export function useAvailableLlm(initial: ComponentChoice): [ComponentChoice, (choice: ComponentChoice) => void] {
+  const { data: catalogue } = useCatalogue();
+  const [llm, setLlm] = useState<ComponentChoice>(initial);
+  useEffect(() => {
+    if (!catalogue) return;
+    if (!catalogue.llm.some((c) => c.name === llm.name && c.available)) {
+      setLlm(defaultChoice(LLM_PREFERENCE, catalogue.llm));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [catalogue]);
+  return [llm, setLlm];
 }

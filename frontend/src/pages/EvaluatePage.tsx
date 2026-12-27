@@ -10,7 +10,7 @@ import {
   useEvalRuns,
 } from "../api/hooks";
 import type { ComponentChoice, EvalConfig, EvalRunSummary, JobStatus } from "../api/types";
-import { ComponentPicker } from "../components/ComponentPicker";
+import { ComponentPicker, useAvailableLlm } from "../components/ComponentPicker";
 import { Leaderboard } from "../components/evaluation";
 import { DEFAULT_OPTIONS } from "../components/QueryOptionsPanel";
 import { Badge, Button, Card, Empty, ErrorBox, ProgressBar, Spinner } from "../components/ui";
@@ -202,7 +202,7 @@ function GenerateForm({ onDone }: { onDone: () => void }) {
   const [collectionId, setCollectionId] = useState("");
   const [name, setName] = useState("");
   const [count, setCount] = useState(10);
-  const [llm, setLlm] = useState<ComponentChoice>(DEFAULT_OPTIONS.llm ?? DEFAULT_LLM);
+  const [llm, setLlm] = useAvailableLlm(DEFAULT_OPTIONS.llm ?? DEFAULT_LLM);
   const usable = collections.data?.filter((c) => c.chunk_count > 0) ?? [];
 
   useEffect(() => {
@@ -268,7 +268,7 @@ function NewRunCard({ onStarted }: { onStarted: (id: string) => void }) {
   const [configs, setConfigs] = useState<EvalConfig[]>(INITIAL_CONFIGS);
   const [kText, setKText] = useState("1, 3, 5, 10");
   const [withAnswers, setWithAnswers] = useState(false);
-  const [llm, setLlm] = useState<ComponentChoice>(DEFAULT_OPTIONS.llm ?? DEFAULT_LLM);
+  const [llm, setLlm] = useAvailableLlm(DEFAULT_OPTIONS.llm ?? DEFAULT_LLM);
 
   useEffect(() => {
     if (!datasetId && datasets.data?.[0]) setDatasetId(datasets.data[0].id);

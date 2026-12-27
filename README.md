@@ -5,7 +5,7 @@
 ![React + TypeScript](https://img.shields.io/badge/react-18%20%2B%20TypeScript-61dafb)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-**Live demo: [ragforge-two.vercel.app](https://ragforge-two.vercel.app)** · API docs: [Hugging Face Space](https://nithinkumaremmadi-ragforge-api.hf.space/docs)
+**Live demo: [ragforge-two.vercel.app](https://ragforge-two.vercel.app)**
 
 **A modular RAG and Document AI workbench.** Pick a component for every stage of the pipeline
 at runtime: parser, chunker, embedder, vector database, retriever, reranker, LLM. Then ask
@@ -40,8 +40,8 @@ explains why the rest is unavailable (missing package or API key).
 |---|---|
 | Parser | PyMuPDF (+ OCR fallback), pdfplumber, Docling, LlamaParse, Tesseract, EasyOCR, PaddleOCR, DOCX, plain text, Auto |
 | Chunker | Fixed window, Recursive, Sentence, Markdown headers, Semantic (embedding breakpoints) |
-| Embedder | BGE small / base / M3, E5, MiniLM, Ollama, OpenAI, Hashing (offline) |
-| Vector DB | In-memory (NumPy), Qdrant, Milvus, Pinecone, Weaviate |
+| Embedder | BGE small / base / M3, E5, MiniLM, Ollama, Jina v3, Cohere Embed v4, OpenAI, Hashing (offline) |
+| Vector DB | In-memory (NumPy), Postgres pgvector (Supabase, Neon), Qdrant, Milvus, Pinecone, Weaviate |
 | Retriever | Dense, BM25, Hybrid (reciprocal rank fusion), MMR |
 | Reranker | Cross-encoder (MiniLM, BGE), FlashRank, Bi-encoder, MMR, RRF ensemble, Cohere, Jina |
 | LLM | Ollama (any local model), Groq, any OpenAI-compatible server |
@@ -161,16 +161,33 @@ On every push, CI runs lint, type checks, the tests with coverage, and the stric
 
 ## Deploy
 
-**API on Hugging Face Spaces** (free CPU; the `demo` profile offers lightweight components only):
+The live demo runs on free plans with no credit card:
 
-1. In this GitHub repo, add the secret `HF_TOKEN` (a Hugging Face write token) and the variable
-   `HF_SPACE` (e.g. `your-name/ragforge-api`). Optionally add the secret `GROQ_API_KEY` (gives
-   the demo an LLM) and the variable `CORS_ORIGINS` (e.g. `["https://<your-app>.vercel.app"]`).
-2. The [deploy workflow](.github/workflows/deploy-hf-space.yml) creates the Docker Space if
-   needed and publishes the API on every change to `main`; you can also run it by hand.
+```
+ Vercel (React app) ──► Render free (FastAPI, Docker) ──► Supabase (Postgres + pgvector + Storage)
+                                         │
+                                         └──► Groq (Llama 3.3 70B) · Jina embeddings · Cohere rerank
+```
 
-**Web app on Vercel**: import the repo, set the root directory to `frontend`, and add the
-environment variable `VITE_API_URL=https://<your-name>-ragforge-api.hf.space`.
+A 512 MB server cannot hold PyTorch, so the API runs with `RAGFORGE_DEPLOY_PROFILE=cloud`:
+the hosted models come from APIs, and components that need local models (BGE, cross-encoders,
+RoBERTa/DiT, EasyOCR, Docling, Ollama) are listed as "runs locally or with Docker". The same
+code runs every component on a laptop or with Docker compose.
+
+1. **Supabase**: create a project. Copy the *Session pooler* connection string (Connect button)
+   and, from Project Settings → API, the project URL and a secret key.
+2. **Render**: New → Blueprint → this repo. [render.yaml](render.yaml) builds
+   [deploy/render/Dockerfile](deploy/render/Dockerfile); fill in the database URL, Supabase URL
+   and key, and the Groq, Jina and Cohere keys when asked.
+3. **Vercel**: import the repo with root directory `frontend` and set
+   `VITE_API_URL=https://<your-service>.onrender.com`.
+
+The free Render service sleeps after 15 idle minutes; the web app shows a banner while the first
+request wakes it (about a minute).
+
+**Your own VM** (e.g. an Oracle Cloud Always Free Ampere instance) runs the full stack with local
+models, Qdrant and Ollama behind automatic HTTPS: `bash deploy/oracle/setup.sh`
+(see [deploy/oracle](deploy/oracle)).
 
 ## Project layout
 
@@ -184,10 +201,10 @@ backend/app/
   evaluation/    scoring and synthetic QA generation
   idp/           field templates and grounding
   services/      use-case facades
-  infra/         SQLAlchemy tables, repositories, upload storage
+  infra/         SQLAlchemy tables, repositories, upload storage, Supabase archive
   api/v1/        FastAPI routers
 frontend/src/    API client + hooks, components, pages
-deploy/          docker compose, Hugging Face Space image
+deploy/          docker compose, Render image, VM setup (Caddy + Ollama)
 ```
 
 ## License

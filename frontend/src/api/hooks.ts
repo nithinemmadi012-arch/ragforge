@@ -60,7 +60,9 @@ export const useIdpTemplates = () =>
 
 export const useIdpExtract = () => useMutation({ mutationFn: api.idpExtract });
 
-export const useHealth = () => useQuery({ queryKey: keys.health, queryFn: api.health, refetchInterval: 30_000 });
+// Keep retrying while a sleeping free-tier host wakes up (about a minute)
+export const useHealth = () =>
+  useQuery({ queryKey: keys.health, queryFn: api.health, refetchInterval: 30_000, retry: 20, retryDelay: 3000 });
 
 /** The component catalogue rarely changes, so cache it for the session. */
 export const useCatalogue = () =>

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from app.components.registry import ComponentRegistry, registry
 from app.core.config import Settings
 from app.core.logging import get_logger
+from app.infra.archive import build_archive
 from app.infra.db import Database
 from app.infra.eval_repositories import EvalDatasetRepository, EvalRunRepository
 from app.infra.repositories import (
@@ -63,7 +64,9 @@ class Container:
         query_logs = QueryLogRepository(db)
         eval_datasets = EvalDatasetRepository(db)
         eval_runs = EvalRunRepository(db)
-        storage = UploadStorage(settings.upload_dir, settings.max_upload_bytes)
+        storage = UploadStorage(
+            settings.upload_dir, settings.max_upload_bytes, archive=build_archive(settings)
+        )
         runner = JobRunner(settings.ingest_workers)
 
         stale = jobs_repo.fail_unfinished("Interrupted: the server restarted while this job ran")

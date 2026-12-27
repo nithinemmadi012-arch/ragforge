@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from app.core.exceptions import InvalidInputError, UnsupportedFileError
+from app.infra.archive import FileArchive, NullArchive
 
 
 @dataclass(frozen=True)
@@ -53,12 +54,23 @@ def sniff(data: bytes, filename: str = "") -> FileKind:
 
 
 class UploadStorage:
-    def __init__(self, root: Path, max_bytes: int) -> None:
+    """Local upload folder, optionally mirrored to a durable ``FileArchive``.
+
+    Only files saved with ``keep=True`` (collection documents) are archived;
+    temporary inputs (parse previews, Document AI) stay local and short-lived.
+    """
+
+    def __init__(self, root: Path, max_bytes: int, archive: FileArchive | None = None) -> None:
         self.root = root
         self.max_bytes = max_bytes
+        self.archive: FileArchive = archive or NullArchive()
+
+    @staticmethod
+    def archive_key(folder: str, path: Path) -> str:
+        return f"{folder}/{path.name}"
 
     def save(
-        self, data: bytes, filename: str, *, folder: str, file_id: str
+        self, data: bytes, filename: str, *, folder: str, file_id: str, keep: bool = False
     ) -> tuple[Path, FileKind]:
         if not data:
             raise InvalidInputError(f"'{filename}' is empty")
@@ -72,9 +84,17 @@ class UploadStorage:
         target_dir.mkdir(parents=True, exist_ok=True)
         path = target_dir / f"{file_id}{kind.extension}"
         path.write_bytes(data)
+        if keep:
+            self.archive.put(self.archive_key(folder, path), data, kind.content_type)
         return path, kind
 
-    def delete_folder(self, folder: str) -> None:
+    def delete_file(self, path: Path, *, folder: str) -> None:
+        path.unlink(missing_ok=True)
+        self.archive.delete([self.archive_key(folder, path)])
+
+    def delete_folder(self, folder: str, *, archived: bool = False) -> None:
+        if archived:
+            self.archive.delete_prefix(folder)
         target = self.root / folder
         if target.is_dir():
             for item in target.iterdir():

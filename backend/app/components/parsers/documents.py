@@ -233,7 +233,9 @@ class DocxParser(Parser):
         blocks = [
             Block(
                 text=p.text,
-                type=BlockType.TITLE if p.style.name.startswith("Heading") else BlockType.TEXT,
+                type=BlockType.TITLE
+                if p.style is not None and (p.style.name or "").startswith("Heading")
+                else BlockType.TEXT,
             )
             for p in document.paragraphs
             if p.text.strip()

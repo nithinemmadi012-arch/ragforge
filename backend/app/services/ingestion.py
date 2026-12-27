@@ -54,7 +54,7 @@ class IngestionService:
             for f in files:
                 doc_id = new_id()
                 path, kind = self.storage.save(
-                    f.data, f.filename, folder=collection_id, file_id=doc_id
+                    f.data, f.filename, folder=collection_id, file_id=doc_id, keep=True
                 )
                 staged.append(
                     DocumentRecord(
@@ -68,7 +68,7 @@ class IngestionService:
                 )
         except RAGForgeError:
             for doc in staged:
-                Path(doc.stored_path).unlink(missing_ok=True)
+                self.storage.delete_file(Path(doc.stored_path), folder=collection_id)
             raise
 
         jobs = []
@@ -130,6 +130,6 @@ class IngestionService:
         vs = collection.config.vector_store
         store = self.registry.vector_store(vs.name, vs.params, settings=self.settings)
         store.delete_document(collection.index_name, document_id)
-        Path(doc.stored_path).unlink(missing_ok=True)
+        self.storage.delete_file(Path(doc.stored_path), folder=collection_id)
         self.documents.delete(document_id)
         self.collections.refresh_counts(collection_id)

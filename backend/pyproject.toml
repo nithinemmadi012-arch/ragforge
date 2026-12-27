@@ -35,11 +35,27 @@ milvus = ["pymilvus>=2.4"]
 pinecone = ["pinecone>=5.0"]
 weaviate = ["weaviate-client>=4.7"]
 vectordbs = ["ragforge[qdrant,milvus,pinecone,weaviate]"]
+docx = ["python-docx>=1.1"]
 # Everything that runs comfortably on a CPU-only demo host
-demo = ["ragforge[ml,pdfplumber,ocr,qdrant,pinecone]"]
-all = ["ragforge[ml,pdfplumber,docling,llamaparse,ocr,paddle,vectordbs]"]
+demo = ["ragforge[ml,pdfplumber,ocr,qdrant,pinecone,docx]"]
+# Small cloud host (512 MB, no torch): API models + Postgres/pgvector + Tesseract OCR
+cloud = [
+    "ragforge[pdfplumber,qdrant,pinecone,postgres,docx]",
+    "pytesseract>=0.3.10",
+    "pillow>=10",
+    "flashrank>=0.2",
+]
+all = ["ragforge[ml,pdfplumber,docling,llamaparse,ocr,paddle,vectordbs,postgres,docx]"]
 postgres = ["psycopg[binary]>=3.1"]
-dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6", "mypy>=1.10"]
+dev = [
+    "pytest>=8",
+    "pytest-cov>=5",
+    "ruff>=0.6",
+    "mypy>=1.10",
+    # embedded Postgres + pgvector for the pgvector contract tests
+    "psycopg[binary]>=3.1",
+    "pgserver>=0.1.4",
+]
 
 [tool.setuptools.packages.find]
 include = ["app*"]

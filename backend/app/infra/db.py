@@ -129,12 +129,18 @@ class EvalRunRow(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+def _pg_connect_args(url: str) -> dict[str, Any]:
+    return {"prepare_threshold": None} if url.startswith("postgresql+psycopg") else {}
+
+
 class Database:
     def __init__(self, url: str) -> None:
         is_sqlite = url.startswith("sqlite")
         self.engine: Engine = create_engine(
             url,
-            connect_args={"check_same_thread": False} if is_sqlite else {},
+            # prepare_threshold=None: no server-side prepared statements, so the
+            # URL may point at a transaction-mode pooler (Supabase port 6543)
+            connect_args={"check_same_thread": False} if is_sqlite else _pg_connect_args(url),
             pool_pre_ping=not is_sqlite,
         )
         if is_sqlite:

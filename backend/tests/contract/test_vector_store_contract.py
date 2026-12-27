@@ -4,8 +4,13 @@ those whose package / service is unavailable are skipped."""
 
 from __future__ import annotations
 
+import os
+from collections.abc import Iterator
+from pathlib import Path
+
 import numpy as np
 import pytest
+from pydantic import SecretStr
 
 from app.components.registry import registry
 from app.core.config import Settings
@@ -17,6 +22,8 @@ from app.domain.models import Chunk
 STORES = [
     pytest.param(("in-memory", {}), id="in-memory"),
     pytest.param(("qdrant", {"location": ":memory:"}), id="qdrant-embedded"),
+    # batch_size=2 exercises batched upserts and keyset pagination in iter_chunks
+    pytest.param(("pgvector", {"batch_size": 2}), id="pgvector"),
     pytest.param(("qdrant", {}), id="qdrant-server", marks=pytest.mark.integration),
     pytest.param(("milvus", {}), id="milvus", marks=pytest.mark.integration),
     pytest.param(("weaviate", {}), id="weaviate", marks=pytest.mark.integration),
@@ -25,9 +32,27 @@ STORES = [
 DIM = 8
 
 
+@pytest.fixture(scope="session")
+def pg_url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+    """RAGFORGE_TEST_PGVECTOR_URL if set, else an embedded Postgres from ``pgserver``."""
+    if url := os.environ.get("RAGFORGE_TEST_PGVECTOR_URL"):
+        yield url
+        return
+    pgserver = pytest.importorskip("pgserver", reason="pip install pgserver to test pgvector")
+    pytest.importorskip("psycopg")
+    data_dir: Path = tmp_path_factory.mktemp("pgdata")
+    server = pgserver.get_server(str(data_dir), cleanup_mode="stop")
+    yield server.get_uri()
+    server.cleanup()
+
+
 @pytest.fixture(params=STORES)
 def store(request: pytest.FixtureRequest, settings: Settings):  # type: ignore[no-untyped-def]
     name, params = request.param
+    if name == "pgvector":
+        settings = settings.model_copy(
+            update={"pgvector_url": SecretStr(request.getfixturevalue("pg_url"))}
+        )
     try:
         s = registry.vector_store(name, params, settings=settings, cache=False)
     except ComponentUnavailableError as exc:

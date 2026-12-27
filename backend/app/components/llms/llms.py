@@ -39,7 +39,7 @@ class OllamaParams(_GenParams):
     "ollama",
     label="Ollama (local)",
     description="Local models via Ollama: llama3.2, qwen2.5, gemma3, mistral, deepseek-r1...",
-    tags=("local",),
+    tags=("local", "ollama"),
 )
 class OllamaLLM(LLM):
     Params = OllamaParams
@@ -231,7 +231,7 @@ registry.register(
 
 class GroqParams(OpenAICompatParams):
     model: str = Field(
-        "llama-3.1-8b-instant", description="e.g. llama-3.3-70b-versatile, llama-3.1-8b-instant"
+        "llama-3.3-70b-versatile", description="e.g. llama-3.3-70b-versatile, llama-3.1-8b-instant"
     )
 
 

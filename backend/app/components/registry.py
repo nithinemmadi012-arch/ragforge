@@ -47,6 +47,9 @@ from app.core.model_cache import ModelCache
 
 C = TypeVar("C", bound=type[Component])
 
+# Components tagged with this talk to a server on the same machine (Ollama)
+LOCAL_SERVER_TAG = "ollama"
+
 
 @dataclass(frozen=True)
 class ComponentSpec:
@@ -61,6 +64,8 @@ class ComponentSpec:
     demo_safe: bool = False  # lightweight enough for the public CPU demo
     gpu_recommended: bool = False
     tags: tuple[str, ...] = ()
+    # Extra availability rule: returns a reason when unusable, else None
+    check: Callable[[Settings], str | None] | None = None
 
     # -- availability ---------------------------------------------------
     def missing_modules(self) -> list[str]:
@@ -72,11 +77,18 @@ class ComponentSpec:
     def unavailable_reason(self, settings: Settings) -> str | None:
         if settings.deploy_profile == DeployProfile.DEMO and not self.demo_safe:
             return "Disabled in the hosted demo (run locally to enable)"
+        cloud = settings.deploy_profile == DeployProfile.CLOUD
+        if cloud and LOCAL_SERVER_TAG in self.tags:
+            return "Needs a local Ollama server: run RAGForge locally or with Docker"
         if mods := self.missing_modules():
+            if cloud:
+                return "Runs locally or with Docker (not installed on the hosted demo)"
             return f"Missing python package(s): {', '.join(mods)}"
         if keys := self.missing_secrets(settings):
             env = ", ".join(f"RAGFORGE_{k.upper()}" for k in keys)
             return f"Missing configuration: {env}"
+        if self.check is not None:
+            return self.check(settings)
         return None
 
     # -- params ---------------------------------------------------------
@@ -135,6 +147,7 @@ class ComponentRegistry:
         demo_safe: bool = False,
         gpu_recommended: bool = False,
         tags: Iterable[str] = (),
+        check: Callable[[Settings], str | None] | None = None,
     ) -> Callable[[C], C]:
         def decorator(cls: C) -> C:
             kind = cls.kind
@@ -153,6 +166,7 @@ class ComponentRegistry:
                 demo_safe=demo_safe,
                 gpu_recommended=gpu_recommended,
                 tags=tuple(tags),
+                check=check,
             )
             spec.build_params(None)  # fail fast on bad defaults at import time
             self._specs[key] = spec

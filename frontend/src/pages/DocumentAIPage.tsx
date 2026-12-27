@@ -3,7 +3,7 @@ import { AlertTriangle, CheckCircle2, Download, FileSearch, Plus, ScanText, Uplo
 import { Fragment, useMemo, useRef, useState } from "react";
 import { useIdpExtract, useIdpTemplates } from "../api/hooks";
 import type { ComponentChoice, ExtractedField, FieldSpec, FieldType, IdpRequest, IdpResult } from "../api/types";
-import { ComponentPicker } from "../components/ComponentPicker";
+import { ComponentPicker, useAvailableLlm } from "../components/ComponentPicker";
 import { Badge, Button, Card, Empty, ErrorBox, formatMs } from "../components/ui";
 import { downloadText, toCsv } from "../lib/datasetIO";
 import { PageHeader } from "./CollectionsPage";
@@ -21,7 +21,7 @@ export function DocumentAIPage() {
   const [classifier, setClassifier] = useState<ComponentChoice>({ name: "keyword", params: {} });
   const [extractor, setExtractor] = useState<ComponentChoice>({ name: "hybrid", params: {} });
   const [useLlm, setUseLlm] = useState(false);
-  const [llm, setLlm] = useState<ComponentChoice>(LLM_DEFAULT);
+  const [llm, setLlm] = useAvailableLlm(LLM_DEFAULT);
   const [mode, setMode] = useState<string>("auto"); // "auto" | template name | "custom"
   const [custom, setCustom] = useState<FieldSpec[]>([{ name: "", type: "string", aliases: [] }]);
   const [selected, setSelected] = useState<string | null>(null);

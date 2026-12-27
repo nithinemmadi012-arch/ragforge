@@ -1,6 +1,6 @@
 # Progress / handoff notes
 
-_Last updated: 2026-12-19_
+_Last updated: 2026-12-27_
 
 ## How to resume
 
@@ -18,16 +18,28 @@ npm run dev      # http://localhost:5173, proxies /api to :8000
 Disk layout: code and venvs on C: (`C:\dev`); bulky data on D: (`D:\dev`): HF/pip/npm caches,
 Ollama models, Docker data. `~\.cache` is a junction to `D:\dev\cache\dotcache`.
 
-## Status (~95%: code complete; going live is the last step)
+## Deployment plan (chosen 2026-12-27: free, no credit card)
+
+Vercel (frontend, live) -> Render free (API, `render.yaml`, `deploy/render/Dockerfile`, profile
+`cloud`) -> Supabase (Postgres metadata + pgvector + Storage for originals). Models: Groq
+Llama 3.3 70B, Jina embeddings v3, Cohere embed v4 / rerank 3.5. Measured peak memory in cloud
+mode: ~215 MB (limit 512 MB); torch never loads. Oracle VM (`deploy/oracle`) kept as the
+full-stack option. Hugging Face Spaces dropped (Docker Spaces now need a paid plan).
+
+Added for it: `pgvector` store (contract-tested on embedded Postgres via `pgserver`),
+`jina-embed` and `cohere-embed`, semantic chunker `embedder: auto`, `cloud` deploy profile,
+Supabase Storage archive (`app/infra/archive.py`), frontend wake-up banner and cloud defaults.
+
+## Status (~97%: code complete; going live is the last step)
 
 | Area | State |
 |---|---|
-| Backend core: registry, pipelines, services, SQLAlchemy tables, API, logging | ✅ 132 tests + 7 real-model tests, ruff + mypy clean, 83% coverage |
+| Backend core: registry, pipelines, services, SQLAlchemy tables, API, logging | ✅ 154 tests + 7 real-model tests, ruff + mypy clean |
 | Chunkers (fixed, recursive, sentence, markdown, semantic) | ✅ all verified (semantic with a real embedder) |
 | Retrievers (dense, BM25, hybrid RRF, MMR) | ✅ tested |
 | Rerankers (cross-encoder, FlashRank, bi-encoder, MMR, RRF ensemble, Cohere, Jina) | ✅ local models verified; Cohere/Jina need keys |
 | Parsers | ✅ PyMuPDF, pdfplumber, EasyOCR, Auto verified; Docling/Paddle/Tesseract/LlamaParse not installed locally |
-| Vector DBs (in-memory, Qdrant, Milvus, Pinecone, Weaviate) | ✅ in-memory + Qdrant embedded pass contract tests; others need Docker/keys |
+| Vector DBs (in-memory, pgvector, Qdrant, Milvus, Pinecone, Weaviate) | ✅ in-memory, pgvector, Qdrant embedded pass contract tests; others need Docker/keys |
 | LLMs (Ollama, OpenAI-compatible, Groq) | ✅ code; tests use a fake LLM (no Ollama or Groq key on this machine yet) |
 | Evaluation (Phase 6) | ✅ backend, API, Evaluate page |
 | Document AI (Phase 7) | ✅ classifiers (keyword, LLM, RoBERTa, DiT verified), extractors (regex, LLM, hybrid), Document AI page; live-checked on the sample PDF and a scanned JPG |
