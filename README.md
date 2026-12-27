@@ -5,7 +5,7 @@
 ![React + TypeScript](https://img.shields.io/badge/react-18%20%2B%20TypeScript-61dafb)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-**Live demo: [ragforge-two.vercel.app](https://ragforge-two.vercel.app)**
+**Live demo: [ragforge-two.vercel.app](https://ragforge-two.vercel.app)** · API docs: [ragforge-api-prvd.onrender.com/docs](https://ragforge-api-prvd.onrender.com/docs) (free host: the first request after a quiet spell takes about a minute)
 
 **A modular RAG and Document AI workbench.** Pick a component for every stage of the pipeline
 at runtime: parser, chunker, embedder, vector database, retriever, reranker, LLM. Then ask
