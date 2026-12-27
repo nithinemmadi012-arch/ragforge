@@ -68,3 +68,25 @@ def test_auto_render_page_lowers_dpi_for_huge_pages(settings) -> None:  # type: 
     image = auto._render_page(page)  # type: ignore[attr-defined]
     assert image.width * image.height <= 2_100_000
     doc.close()
+
+
+def test_auto_routes_text_markdown_and_docx_to_their_parsers(tmp_path: Path, settings) -> None:  # type: ignore[no-untyped-def]
+    """'auto' is the default parser, so it must accept every type the upload endpoint does."""
+    docx = pytest.importorskip("docx")
+    (tmp_path / "notes.txt").write_text("The warranty lasts 24 months.", encoding="utf-8")
+    (tmp_path / "guide.md").write_text("# Shipping\n\nTakes 3 to 5 days.", encoding="utf-8")
+    word = docx.Document()
+    word.add_paragraph("Batteries are covered for 12 months.")
+    word.save(str(tmp_path / "terms.docx"))
+
+    auto = registry.parser("auto", {}, settings=settings, cache=False)
+    expected = {
+        "notes.txt": ("plain-text", "24 months"),
+        "guide.md": ("plain-text", "3 to 5 days"),
+        "terms.docx": ("docx", "12 months"),
+    }
+    for filename, (delegate, needle) in expected.items():
+        doc = auto.parse(tmp_path / filename)
+        assert needle in doc.text
+        assert doc.parser == "auto"
+        assert doc.metadata["routes"] == {delegate: 1}

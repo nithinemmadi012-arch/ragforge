@@ -4,13 +4,16 @@ For each page: use the native text layer if it has one (fast, exact),
 otherwise hand the rendered page to the first *available* OCR engine in the
 configured chain. Mixed PDFs (digital pages + scanned attachments) get the
 right treatment page by page.
+
+Files without pages (Word, text, Markdown) are handed to the parser built for
+them, so "auto" accepts every type the upload endpoint does.
 """
 
 from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -45,7 +48,8 @@ class AutoParams(BaseModel):
     "auto",
     label="Auto (text layer or OCR per page)",
     description="Uses the PDF text layer when present, otherwise the first "
-    "available OCR engine. A sensible default for unknown documents.",
+    "available OCR engine; Word, text and Markdown go to their own parsers. "
+    "A sensible default for unknown documents.",
     requires=("pymupdf",),
     demo_safe=True,
     tags=("pdf", "ocr"),
@@ -53,7 +57,13 @@ class AutoParams(BaseModel):
 class AutoParser(Parser):
     Params = AutoParams
     params: AutoParams
-    supported_extensions = frozenset({".pdf"}) | IMAGE_EXTENSIONS
+    #: Non-paged formats and the parser that handles each
+    DELEGATES: ClassVar[dict[str, str]] = {
+        ".txt": "plain-text",
+        ".md": "plain-text",
+        ".docx": "docx",
+    }
+    supported_extensions = frozenset({".pdf", *DELEGATES}) | IMAGE_EXTENSIONS
 
     def _ocr_engine(self) -> BaseOCRParser | None:
         for name in self.params.ocr_chain:
@@ -67,6 +77,15 @@ class AutoParser(Parser):
         return None
 
     def _parse(self, path: Path) -> ParsedDocument:
+        delegate = self.DELEGATES.get(path.suffix.lower())
+        if delegate is not None:
+            document = registry.parser(delegate, {}, settings=self.settings).parse(path)
+            return document.model_copy(
+                update={"metadata": {**document.metadata, "routes": {delegate: 1}}}
+            )
+        return self._parse_paged(path)
+
+    def _parse_paged(self, path: Path) -> ParsedDocument:
         import pymupdf
 
         engine: BaseOCRParser | None = None
