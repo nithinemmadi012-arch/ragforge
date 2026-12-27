@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.components.base import VectorStore
 from app.components.registry import registry
 from app.components.vectorstores._payload import from_payload, point_id, to_payload
+from app.core.config import DeployProfile, Settings
 from app.core.exceptions import ExternalServiceError, InvalidInputError
 from app.core.logging import get_logger
 from app.domain.models import Chunk, ScoredChunk
@@ -32,6 +33,14 @@ class QdrantParams(BaseModel):
     hnsw_ef: int | None = Field(None, ge=4, le=4096, description="Search-time HNSW ef")
 
 
+def _needs_server_on_cloud(settings: Settings) -> str | None:
+    """A cloud host has no Qdrant next to it: require Qdrant Cloud to be configured."""
+    local = "localhost" in settings.qdrant_url or "127.0.0.1" in settings.qdrant_url
+    if settings.deploy_profile == DeployProfile.CLOUD and local:
+        return "Missing configuration: RAGFORGE_QDRANT_URL (e.g. a Qdrant Cloud cluster)"
+    return None
+
+
 @registry.register(
     "qdrant",
     label="Qdrant",
@@ -39,6 +48,7 @@ class QdrantParams(BaseModel):
     requires=("qdrant_client",),
     demo_safe=True,
     tags=("hnsw", "self-hosted", "cloud"),
+    check=_needs_server_on_cloud,
 )
 class QdrantVectorStore(VectorStore):
     Params = QdrantParams

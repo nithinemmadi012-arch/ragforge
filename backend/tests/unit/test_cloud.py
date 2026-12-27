@@ -147,6 +147,15 @@ def test_cloud_profile_explains_local_only_components(
     assert registry.spec("retriever", "bm25").unavailable_reason(s) is None
 
 
+def test_cloud_qdrant_needs_a_remote_url(settings: Settings) -> None:
+    pytest.importorskip("qdrant_client")
+    spec = registry.spec("vector_store", "qdrant")
+    cloud = _with(settings, deploy_profile=DeployProfile.CLOUD)
+    assert "QDRANT_URL" in (spec.unavailable_reason(cloud) or "")
+    assert spec.unavailable_reason(_with(cloud, qdrant_url="https://x.cloud.qdrant.io")) is None
+    assert spec.unavailable_reason(settings) is None  # local Docker Qdrant is fine
+
+
 def test_pgvector_reports_missing_postgres(settings: Settings) -> None:
     reason = registry.spec("vector_store", "pgvector").unavailable_reason(settings)
     assert reason is not None and ("PGVECTOR_URL" in reason or "psycopg" in reason)
