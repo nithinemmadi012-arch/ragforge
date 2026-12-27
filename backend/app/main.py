@@ -5,6 +5,7 @@ Run locally:  uvicorn app.main:app --reload   (from the backend/ folder)
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
@@ -26,6 +27,14 @@ from app.core.logging import configure_logging, get_logger, request_id_var
 from app.domain.models import new_id
 
 log = get_logger("app")
+
+
+_SAFE_REQUEST_ID = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+}
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -72,7 +81,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def request_context(request: Request, call_next):
         """Assigns a request id (logged on every line, echoed in a header) and
         logs one access line per request with its duration."""
-        rid = request.headers.get("X-Request-ID") or new_id()[:12]
+        # Accept a caller's id only if it is safe to log and echo (no newlines etc.)
+        supplied = request.headers.get("X-Request-ID", "")
+        rid = supplied if _SAFE_REQUEST_ID.fullmatch(supplied) else new_id()[:12]
         token = request_id_var.set(rid)
         started = time.perf_counter()
         try:
@@ -83,6 +94,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finally:
             elapsed = (time.perf_counter() - started) * 1000
         response.headers["X-Request-ID"] = rid
+        for header, value in SECURITY_HEADERS.items():
+            response.headers.setdefault(header, value)
         level = 30 if response.status_code >= 500 else 20  # WARNING for 5xx, else INFO
         if request.url.path != "/api/v1/health":
             log.log(

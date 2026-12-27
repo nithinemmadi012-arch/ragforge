@@ -26,6 +26,7 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict
 
 from app.core.exceptions import UnsupportedFileError
+from app.core.sanitize import NUL, strip_nul
 from app.domain.idp import Classification, ExtractedField, FieldCandidate, FieldSpec
 from app.domain.models import ChatMessage, Chunk, ParsedDocument, ScoredChunk
 
@@ -94,6 +95,8 @@ class Parser(Component):
             )
         started = time.perf_counter()
         document = self._parse(path)
+        if any(NUL in page.text for page in document.pages):  # Postgres rejects NUL
+            document = ParsedDocument.model_validate(strip_nul(document.model_dump()))
         elapsed = (time.perf_counter() - started) * 1000
         return document.model_copy(update={"elapsed_ms": round(elapsed, 2), "parser": self.name})
 

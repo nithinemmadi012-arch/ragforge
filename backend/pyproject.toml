@@ -48,14 +48,14 @@ cloud = [
     "tokenizers<1",
 ]
 all = ["ragforge[ml,pdfplumber,docling,llamaparse,ocr,paddle,vectordbs,postgres,docx]"]
-postgres = ["psycopg[binary]>=3.1"]
+postgres = ["psycopg[binary,pool]>=3.1"]
 dev = [
     "pytest>=8",
     "pytest-cov>=5",
     "ruff>=0.6",
     "mypy>=1.10",
     # embedded Postgres + pgvector for the pgvector contract tests
-    "psycopg[binary]>=3.1",
+    "psycopg[binary,pool]>=3.1",
     "pgserver>=0.1.4",
 ]
 

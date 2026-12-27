@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, ClassVar
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.algorithms.layout import OCRBox, group_into_lines, lines_to_text
+from app.algorithms.layout import OCRBox, group_into_lines, lines_to_text, split_label_columns
 from app.components.base import Parser
 from app.components.parsers.pymupdf_parser import IMAGE_EXTENSIONS
 from app.components.registry import registry
@@ -69,7 +69,7 @@ class BaseOCRParser(Parser):
         boxes = [
             b for b in self.ocr_boxes(image) if b.confidence is None or b.confidence >= min_conf
         ]
-        lines = group_into_lines(boxes)
+        lines = split_label_columns(group_into_lines(boxes))
         blocks = [Block(text=ln.text, bbox=ln.bbox, confidence=ln.confidence) for ln in lines]
         return lines_to_text(lines), blocks
 

@@ -90,3 +90,62 @@ def test_auto_routes_text_markdown_and_docx_to_their_parsers(tmp_path: Path, set
         assert needle in doc.text
         assert doc.parser == "auto"
         assert doc.metadata["routes"] == {delegate: 1}
+
+
+def _row(y: float, *phrases: tuple[float, str]) -> list[OCRBox]:
+    """Word boxes for phrases starting at x; ~12 px per character, 20 px high."""
+    boxes = []
+    for x, phrase in phrases:
+        for word in phrase.split():
+            boxes.append(OCRBox(word, x, y, x + 12 * len(word), y + 20, 0.9))
+            x += 12 * len(word) + 8
+    return boxes
+
+
+def _ocr_text(boxes: list[OCRBox]) -> str:
+    from app.algorithms.layout import split_label_columns
+
+    return lines_to_text(split_label_columns(group_into_lines(boxes)))
+
+
+def test_label_columns_are_read_column_by_column() -> None:
+    """Seller and client blocks side by side used to merge into one line each."""
+    boxes = [
+        *_row(0, (50, "Invoice no: 51109338")),
+        *_row(100, (50, "Seller:"), (600, "Client:")),
+        *_row(130, (50, "Andrews, Kirby and Valdez"), (600, "Becker Ltd")),
+        *_row(160, (50, "58861 Gonzalez Prairie"), (600, "8012 Stewart Summit")),
+        *_row(190, (50, "Tax Id: 945-82-2137"), (600, "Tax Id: 942-80-0517")),
+        *_row(220, (50, "IBAN: GB75MCRL0684")),
+        *_row(320, (50, "ITEMS")),
+        *_row(360, (50, "1."), (120, "Desktop"), (500, "3,00"), (700, "209,00"), (850, "627,00")),
+    ]
+    text = _ocr_text(boxes)
+    order = [
+        "Invoice no",
+        "Seller:",
+        "Andrews, Kirby and Valdez",
+        "58861",
+        "Tax Id: 945",
+        "IBAN",
+        "Client:",
+        "Becker Ltd",
+        "8012",
+        "Tax Id: 942",
+        "ITEMS",
+        "1. Desktop",
+    ]
+    positions = [text.index(t) for t in order]
+    assert positions == sorted(positions), text
+    assert "Valdez Becker" not in text
+    assert "1. Desktop 3,00 209,00 627,00" in text  # the table row keeps its order
+
+
+def test_rows_without_a_two_label_header_keep_row_order() -> None:
+    """Right-aligned amounts must stay next to their labels."""
+    boxes = [
+        *_row(0, (50, "Subtotal"), (700, "5640.17")),
+        *_row(30, (50, "Tax"), (700, "564.02")),
+        *_row(60, (50, "Total:"), (700, "6204.19")),
+    ]
+    assert _ocr_text(boxes) == "Subtotal 5640.17\nTax 564.02\nTotal: 6204.19"

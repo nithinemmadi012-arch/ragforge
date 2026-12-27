@@ -73,7 +73,7 @@ Fixed: `auto` parser imported Pillow even for text-only PDFs.
   (exact, then Myers approximate match from `app/algorithms/fuzzy.py`); confidence = belief × similarity × validity.
 - Templates in `app/idp/templates.py`; "auto" picks one from the predicted document type.
 - API: `GET /api/v1/idp/templates`, `POST /api/v1/idp/extract` (multipart: file + `options` JSON).
-- Seen on the scanned invoice: rules cannot split two-column "Seller / Client" blocks; that is the hybrid/LLM extractor's job.
+- Scanned invoices: OCR now reads two-column "Seller: / Client:" blocks column by column (split_label_columns), so the seller and buyer no longer merge.
 
 ### Next steps
 1. Go live: HF Space (API) + Vercel (web). Steps in README "Deploy"; needs the owner's HF and Vercel accounts and a Groq key.

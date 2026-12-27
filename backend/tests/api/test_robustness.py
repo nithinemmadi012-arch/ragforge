@@ -166,3 +166,24 @@ def test_upload_rejects_too_many_files_at_once(client: TestClient) -> None:
     files = [("files", (f"f{i}.txt", b"hello there", "text/plain")) for i in range(limit + 1)]
     resp = client.post(f"/api/v1/collections/{cid}/documents", files=files)
     assert resp.status_code == 422 and "limit" in resp.json()["message"]
+
+
+def test_security_headers_and_safe_request_ids(client: TestClient) -> None:
+    resp = client.get("/api/v1/health", headers={"X-Request-ID": "abc-123"})
+    assert resp.headers["X-Request-ID"] == "abc-123"
+    assert resp.headers["X-Content-Type-Options"] == "nosniff"
+    assert resp.headers["X-Frame-Options"] == "DENY"
+    # an id that could forge log lines is replaced, not echoed
+    resp = client.get("/api/v1/health", headers={"X-Request-ID": "x\tFAKE LOG LINE"})
+    assert "FAKE" not in resp.headers["X-Request-ID"]
+
+
+def test_nul_characters_never_reach_the_database(client: TestClient) -> None:
+    """Postgres rejects NUL in text; they used to cause 500s and failed ingestion."""
+    resp = client.post("/api/v1/collections", json={"name": "nul\x00name", "config": TEXT_CONFIG})
+    assert resp.status_code == 201
+    cid = resp.json()["id"]
+    assert client.get(f"/api/v1/collections/{cid}").json()["name"] == "nulname"  # as stored
+    job = _upload(client, cid, "nul.txt", "The warranty is 24 months\x00 long.")
+    assert job["status"] == "succeeded"
+    assert "24 months" in _bm25_texts(client, cid, "warranty\x00 months")

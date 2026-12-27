@@ -117,3 +117,29 @@ def test_delete_document_and_iter(store) -> None:  # type: ignore[no-untyped-def
 def test_search_empty_index(store) -> None:  # type: ignore[no-untyped-def]
     s, index = store
     assert s.search(index, np.ones(DIM, dtype=np.float32) / np.sqrt(DIM), 5) == []
+
+
+def test_pgvector_failed_upsert_leaves_no_partial_vectors(store) -> None:  # type: ignore[no-untyped-def]
+    s, index = store
+    if s.name != "pgvector":
+        pytest.skip("pgvector-specific: batches run in one transaction")
+    from app.core.exceptions import ExternalServiceError
+
+    chunks, vecs = _data(5)
+    rows = [*vecs[:4], np.ones(DIM + 1, dtype=np.float32)]  # wrong dimension: rejected
+    with pytest.raises(ExternalServiceError):
+        s.upsert(index, chunks, rows)  # type: ignore[arg-type]  # batch_size=2: batch 3 fails
+    assert s.count(index) == 0
+
+
+def test_pgvector_drops_nul_characters(store) -> None:  # type: ignore[no-untyped-def]
+    s, index = store
+    if s.name != "pgvector":
+        pytest.skip("pgvector-specific: Postgres rejects NUL in text")
+    chunks, vecs = _data(1)
+    chunks[0] = chunks[0].model_copy(
+        update={"text": "24 months\x00 warranty", "metadata": {"k": "a\x00b"}}
+    )
+    s.upsert(index, chunks, vecs)
+    stored = next(iter(s.iter_chunks(index)))
+    assert "\x00" not in stored.text and "24 months" in stored.text

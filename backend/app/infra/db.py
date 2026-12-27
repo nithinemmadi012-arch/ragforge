@@ -24,6 +24,7 @@ from sqlalchemy import (
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
+from app.core.sanitize import json_dumps_clean, strip_nul
 from app.domain.models import utcnow
 
 
@@ -142,9 +143,11 @@ class Database:
             # URL may point at a transaction-mode pooler (Supabase port 6543)
             connect_args={"check_same_thread": False} if is_sqlite else _pg_connect_args(url),
             pool_pre_ping=not is_sqlite,
+            json_serializer=json_dumps_clean,
         )
         if is_sqlite:
             event.listen(self.engine, "connect", _sqlite_pragmas)
+        event.listen(self.engine, "before_cursor_execute", _strip_nul_params, retval=True)
         self.session = sessionmaker(self.engine, expire_on_commit=False)
 
     def create_all(self) -> None:
@@ -152,6 +155,12 @@ class Database:
 
     def dispose(self) -> None:
         self.engine.dispose()
+
+
+def _strip_nul_params(conn, cursor, statement, parameters, context, executemany):
+    """Postgres rejects NUL characters in text: drop them from every bound value
+    (collection names, questions, answers...), whatever the caller sent."""
+    return statement, strip_nul(parameters)
 
 
 def _sqlite_pragmas(dbapi_conn, _record) -> None:

@@ -7,8 +7,10 @@ One table per collection index. Vectors are sent as pgvector text literals
 
 from __future__ import annotations
 
+import atexit
 import json
 import re
+import threading
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from typing import Any
@@ -21,10 +23,54 @@ from app.components.registry import registry
 from app.components.vectorstores._payload import point_id
 from app.core.config import Settings
 from app.core.exceptions import ComponentUnavailableError, ExternalServiceError, InvalidInputError
+from app.core.sanitize import json_dumps_clean, strip_nul
 from app.domain.models import Chunk, ScoredChunk
 
 _SAFE_NAME = re.compile(r"[^a-z0-9_]")
 MAX_IDENTIFIER = 63  # Postgres truncates longer names
+
+# prepare_threshold=None keeps it compatible with transaction poolers (Supabase)
+_CONNECT_KWARGS: dict[str, Any] = {
+    "autocommit": True,
+    "prepare_threshold": None,
+    "connect_timeout": 15,
+}
+_pools: dict[str, Any] = {}
+_pools_lock = threading.Lock()
+
+
+def _pool_for(url: str) -> Any | None:
+    """One small connection pool per database, shared by every collection: a new
+    TCP + TLS handshake per query is slow, and poolers cap client connections.
+    Returns None (plain connections) when psycopg_pool is not installed."""
+    try:
+        from psycopg_pool import ConnectionPool
+    except ImportError:
+        return None
+    with _pools_lock:
+        pool = _pools.get(url)
+        if pool is None:
+            pool = ConnectionPool(
+                url,
+                min_size=1,
+                max_size=4,
+                timeout=30,
+                max_idle=300,
+                kwargs=_CONNECT_KWARGS,
+                check=ConnectionPool.check_connection,  # poolers drop idle connections
+                name="pgvector",
+                open=True,
+            )
+            _pools[url] = pool
+        return pool
+
+
+@atexit.register
+def _close_pools() -> None:
+    with _pools_lock:
+        for pool in _pools.values():
+            pool.close()
+        _pools.clear()
 
 
 class PgVectorParams(BaseModel):
@@ -75,11 +121,13 @@ class PgVectorStore(VectorStore):
                 "RAGFORGE_DATABASE_URL"
             )
         try:
-            # prepare_threshold=None keeps it compatible with transaction poolers
-            with psycopg.connect(
-                url, autocommit=True, prepare_threshold=None, connect_timeout=15
-            ) as conn:
-                yield conn
+            pool = _pool_for(url)
+            if pool is not None:
+                with pool.connection() as conn:
+                    yield conn
+            else:
+                with psycopg.connect(url, **_CONNECT_KWARGS) as conn:
+                    yield conn
         except psycopg.Error as exc:
             raise ExternalServiceError(f"pgvector query failed: {exc}") from exc
 
@@ -149,14 +197,15 @@ class PgVectorStore(VectorStore):
                 c.document_id,
                 c.index,
                 c.page,
-                c.text,
-                json.dumps(c.metadata, ensure_ascii=False, default=str),
+                strip_nul(c.text),
+                json_dumps_clean(c.metadata, ensure_ascii=False, default=str),
                 vector_literal(v),
             )
             for c, v in zip(chunks, vectors, strict=True)
         ]
         size = self.params.batch_size
-        with self._conn() as conn, conn.cursor() as cur:
+        # one transaction: a failed batch leaves none of the document's vectors behind
+        with self._conn() as conn, conn.transaction(), conn.cursor() as cur:
             for start in range(0, len(rows), size):
                 cur.executemany(query, rows[start : start + size])
 
