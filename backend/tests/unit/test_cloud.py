@@ -270,3 +270,23 @@ def test_supabase_archive_failures_are_not_fatal(monkeypatch: pytest.MonkeyPatch
     archive.put("a/b.pdf", b"x", "application/pdf")  # logged, not raised
     archive.delete(["a/b.pdf"])
     archive.delete_prefix("a")
+
+
+# --------------------------------------------------------------------------- Groq
+
+
+def test_groq_reasoning_models_get_reasoning_settings(settings: Settings) -> None:
+    from app.domain.models import ChatMessage
+
+    s = _with(settings, groq_api_key=SecretStr("gsk_test"))
+    msgs = [ChatMessage(role="user", content="hi")]
+    default = registry.llm("groq", settings=s, cache=False)
+    payload = default._payload(msgs, False)  # type: ignore[attr-defined]
+    assert payload["model"] == "openai/gpt-oss-120b"
+    assert payload["reasoning_effort"] == "low" and payload["include_reasoning"] is False
+    assert payload["max_tokens"] == 2048
+
+    qwen = registry.llm("groq", {"model": "qwen/qwen3.8-27b"}, settings=s, cache=False)
+    assert qwen._payload(msgs, True)["reasoning_format"] == "hidden"  # type: ignore[attr-defined]
+    other = registry.llm("groq", {"model": "some/other-model"}, settings=s, cache=False)
+    assert "reasoning_effort" not in other._payload(msgs, False)  # type: ignore[attr-defined]

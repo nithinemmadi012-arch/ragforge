@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterator, Sequence
-from typing import ClassVar
+from typing import ClassVar, Literal
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
@@ -230,8 +230,15 @@ registry.register(
 
 
 class GroqParams(OpenAICompatParams):
+    # Groq retired the Llama 3 models in Aug 2026; gpt-oss is its recommended replacement
     model: str = Field(
-        "llama-3.3-70b-versatile", description="e.g. llama-3.3-70b-versatile, llama-3.1-8b-instant"
+        "openai/gpt-oss-120b",
+        description="e.g. openai/gpt-oss-120b, openai/gpt-oss-20b, qwen/qwen3.8-27b",
+    )
+    # Reasoning models spend completion tokens on thinking first, so allow more
+    max_tokens: int = Field(2048, ge=16, le=32768)
+    reasoning_effort: Literal["low", "medium", "high"] = Field(
+        "low", description="gpt-oss models only: more effort = slower, more careful answers"
     )
 
 
@@ -251,3 +258,14 @@ class GroqLLM(OpenAICompatibleLLM):
 
     def _base_url(self) -> str:
         return (self.params.base_url or "https://api.groq.com/openai/v1").rstrip("/")
+
+    def _payload(self, messages: Sequence[ChatMessage], stream: bool) -> dict:
+        payload = super()._payload(messages, stream)
+        model = self.params.model
+        if "gpt-oss" in model:
+            # Only the final answer is wanted; the reasoning stays on Groq's side
+            payload["reasoning_effort"] = self.params.reasoning_effort
+            payload["include_reasoning"] = False
+        elif model.startswith("qwen/"):
+            payload["reasoning_format"] = "hidden"
+        return payload

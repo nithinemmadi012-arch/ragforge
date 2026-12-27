@@ -44,6 +44,8 @@ cloud = [
     "pytesseract>=0.3.10",
     "pillow>=10",
     "flashrank>=0.2",
+    # flashrank 0.2.x calls Tokenizer.enable_truncation, removed in tokenizers 1.0
+    "tokenizers<1",
 ]
 all = ["ragforge[ml,pdfplumber,docling,llamaparse,ocr,paddle,vectordbs,postgres,docx]"]
 postgres = ["psycopg[binary]>=3.1"]
