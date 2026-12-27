@@ -296,3 +296,27 @@ def test_groq_normalises_gpt_oss_citation_brackets(settings: Settings) -> None:
     s = _with(settings, groq_api_key=SecretStr("gsk_test"))
     llm = registry.llm("groq", settings=s, cache=False)
     assert llm._clean("Total is 5 \u30101\u3011 and \u30102\u3011") == "Total is 5 [1] and [2]"  # type: ignore[attr-defined]
+    assert llm._clean("24\u202fmonths") == "24 months"  # type: ignore[attr-defined]
+
+
+# --------------------------------------------------------------------------- rrf ensemble
+
+
+def test_rrf_ensemble_auto_uses_rerankers_the_host_can_run(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On the hosted demo the local cross-encoder is missing: 'auto' must skip it."""
+    spec = registry.spec("reranker", "cross-encoder-minilm")
+    monkeypatch.setattr(type(spec), "missing_modules", lambda self: list(self.requires))
+    s = _with(settings, jina_api_key=SecretStr("j"), cohere_api_key=SecretStr("c"))
+    ensemble = registry.reranker("rrf-ensemble", settings=s, cache=False)
+    assert ensemble._children() == ["jina-rerank", "cohere-rerank"]  # type: ignore[attr-defined]
+
+    pinned = registry.reranker(
+        "rrf-ensemble", {"rerankers": ["mmr", "auto"]}, settings=s, cache=False
+    )
+    assert pinned._children() == ["mmr", "jina-rerank", "cohere-rerank"]  # type: ignore[attr-defined]
+
+    bare = _with(settings, jina_api_key=None, cohere_api_key=None)
+    with pytest.raises(ComponentUnavailableError, match="no reranker"):
+        registry.reranker("rrf-ensemble", settings=bare, cache=False)._children()  # type: ignore[attr-defined]

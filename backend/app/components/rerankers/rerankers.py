@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.algorithms.fusion import maximal_marginal_relevance, reciprocal_rank_fusion
 from app.components.base import Reranker, RetrievalContext
 from app.components.registry import registry
-from app.core.exceptions import ExternalServiceError, InvalidInputError
+from app.core.exceptions import ComponentUnavailableError, ExternalServiceError, InvalidInputError
 from app.core.logging import get_logger
 from app.core.model_cache import model_cache
 from app.domain.models import ScoredChunk
@@ -270,11 +270,24 @@ class MMRReranker(Reranker):
 # --------------------------------------------------------------------------- RRF ensemble
 
 
+AUTO_RERANKERS = "auto"
+#: What 'auto' picks from, best first; it takes the first two available
+ENSEMBLE_PREFERENCE = (
+    "cross-encoder-minilm",
+    "flashrank",
+    "jina-rerank",
+    "cohere-rerank",
+    "bge-reranker-base",
+)
+AUTO_ENSEMBLE_SIZE = 2
+
+
 class RRFEnsembleParams(BaseModel):
     model_config = ConfigDict(extra="forbid")
     rerankers: list[str] = Field(
-        default_factory=lambda: ["cross-encoder-minilm", "flashrank"],
-        description="Rerankers whose rankings are fused",
+        default_factory=lambda: [AUTO_RERANKERS],
+        description="Rerankers whose rankings are fused; 'auto' = the first two available of "
+        + ", ".join(ENSEMBLE_PREFERENCE),
     )
     include_retriever_order: bool = Field(
         True, description="Also fuse the original retriever ranking"
@@ -304,6 +317,26 @@ class RRFEnsembleReranker(Reranker):
     Params = RRFEnsembleParams
     params: RRFEnsembleParams
 
+    def _children(self) -> list[str]:
+        """The configured rerankers, with 'auto' expanded to what this host can run."""
+        names: list[str] = []
+        for name in self.params.rerankers:
+            if name != AUTO_RERANKERS:
+                names.append(name)
+                continue
+            available = [
+                n
+                for n in ENSEMBLE_PREFERENCE
+                if registry.spec("reranker", n).unavailable_reason(self.settings) is None
+            ]
+            if not available:
+                raise ComponentUnavailableError(
+                    "rrf-ensemble found no reranker to fuse: install the 'ml' extra or "
+                    "set RAGFORGE_JINA_API_KEY / RAGFORGE_COHERE_API_KEY"
+                )
+            names.extend(available[:AUTO_ENSEMBLE_SIZE])
+        return list(dict.fromkeys(names))
+
     def rerank(
         self,
         query: str,
@@ -317,7 +350,7 @@ class RRFEnsembleReranker(Reranker):
         rankings: list[list[str]] = []
         if self.params.include_retriever_order:
             rankings.append([c.chunk.id for c in candidates])
-        for name in self.params.rerankers:
+        for name in self._children():
             child = registry.reranker(name, settings=self.settings)
             ranked = child.rerank(query, candidates, len(candidates), ctx)
             rankings.append([r.chunk.id for r in ranked])

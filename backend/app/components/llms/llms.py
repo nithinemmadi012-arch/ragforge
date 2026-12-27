@@ -275,7 +275,8 @@ class GroqLLM(OpenAICompatibleLLM):
         return payload
 
     # gpt-oss cites as 【1】; the app (and the citation checker) expects [1]
-    _CITATION_BRACKETS = str.maketrans({"\u3010": "[", "\u3011": "]"})
+    # gpt-oss cites as 【1】 and puts narrow no-break spaces in "24 months"
+    _CITATION_BRACKETS = str.maketrans({"\u3010": "[", "\u3011": "]", "\u202f": " ", "\u00a0": " "})
 
     def _clean(self, text: str) -> str:
         return text.translate(self._CITATION_BRACKETS)
